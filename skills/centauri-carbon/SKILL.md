@@ -9,7 +9,7 @@ metadata:
 
 # Centauri Carbon
 
-Control this printer through carbonctl. Load that skill to reach the server. Do not open the printer's WebSocket, discovery port, or camera URL.
+Control this printer through carbonctl. Load that skill to reach the server. Do not open the printer's WebSocket, discovery port, or camera URL, except to upload and start a print the owner approved (Guardrails).
 
 ## Read the state
 
@@ -43,4 +43,6 @@ History is a separate query, not the live status. `availability: unavailable` me
 
 ## Guardrails
 
-Heat, home, move, upload, and delete are not in carbonctl. Say so. Do not do them by another path.
+Upload and start are not in carbonctl. Once the owner approves a print, upload it with the printer's own HTTP upload and start it with SDCP command 128. The `3d-printing` skill in the owner's Home Repo has the scripts and the checks before a start: https://git.kuhree.com/kuhree.com/home/src/branch/main/skills/3d-printing
+
+Heat, home, move, and delete are not in carbonctl. Say so. Do not do them by another path.

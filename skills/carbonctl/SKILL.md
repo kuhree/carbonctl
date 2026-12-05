@@ -40,4 +40,4 @@ A snapshot or history result with `availability: unavailable` is a miss, not a c
 
 Keep the listen address on loopback. A non-loopback address exits with an error. Do not work around it.
 
-If the tool list has no command for it, say so and stop. Do not open the printer's socket. Load `centauri-carbon` to read the printer. This server is how to act.
+If the tool list has no command for it, say so and stop. Do not open the printer's socket, except to start a print the owner approved (`centauri-carbon`). Load `centauri-carbon` to read the printer. This server is how to act.

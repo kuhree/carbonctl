@@ -23,4 +23,5 @@ carbonctl is an MCP server that lets an assistant watch, pause, resume and stop 
 - Agent skills live in `skills/`. `carbonctl` is the server.
   `centauri-carbon` is the printer. Update a skill when a tool, state,
   or outcome changes. The allowlist and the recheck stay in this repo.
-  Do not add a second control path to a skill.
+  Do not add a second control path to a skill. The one exception is
+  uploading and starting a print the owner approved (`centauri-carbon`).
