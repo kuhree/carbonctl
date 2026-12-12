@@ -142,3 +142,31 @@ func EncodeStatusReport(report StatusReport) ([]byte, error) {
 		Topic       string `json:"Topic"`
 	}{report.Status, report.MainboardID, "sdcp/status/" + report.MainboardID})
 }
+
+func EncodeAttributesReport(report AttributesReport) ([]byte, error) {
+	return json.Marshal(struct {
+		Attributes  Attributes `json:"Attributes"`
+		MainboardID string     `json:"MainboardID"`
+		Topic       string     `json:"Topic"`
+	}{report.Attributes, report.MainboardID, "sdcp/attributes/" + report.MainboardID})
+}
+
+// EncodeResponse writes a response as the printer sends it. Fields is the
+// reply's body beside its acknowledgement and may be nil.
+func EncodeResponse(response Response, fields map[string]any) ([]byte, error) {
+	body := map[string]any{}
+	for name, value := range fields {
+		body[name] = value
+	}
+	body["Ack"] = response.Acknowledgement
+	type data struct {
+		Command     Command        `json:"Cmd"`
+		Data        map[string]any `json:"Data"`
+		RequestID   string         `json:"RequestID"`
+		MainboardID string         `json:"MainboardID"`
+	}
+	return json.Marshal(struct {
+		Data  data   `json:"Data"`
+		Topic string `json:"Topic"`
+	}{data{response.Command, body, response.RequestID, response.MainboardID}, "sdcp/response/" + response.MainboardID})
+}

@@ -18,7 +18,7 @@ buildGoModule {
       ./sdcp/testdata
     ];
   };
-  vendorHash = "sha256-IJjfVgO/IU7/22RamaXhVjDzh4cEug3bO68O4mAwDUM=";
+  vendorHash = "sha256-etTEEitb5UXpfXU7o7Kut5sOTiDBKyeeouarUsfIjiw=";
 
   subPackages = [ "cmd/carbonctl" ];
 
