@@ -25,6 +25,7 @@ carbonctl upload-file --name part.gcode --file part.gcode
 carbonctl start --filename part.gcode     # answers once the job is at work
 carbonctl wait                            # one line for each change, until the job ends
 carbonctl get-snapshot --output chamber.jpg
+carbonctl watch                           # the printer on a full-screen terminal page
 carbonctl send-command --command 258 --parameters '{"Url":"/local"}'
 ```
 
@@ -35,7 +36,8 @@ and `/docs`; MCP is at `/mcp`.
 
 The server's own address, <http://127.0.0.1:9086/>, is the page: what the
 printer is doing, its temperatures and events, and the controls the API
-offers.
+offers. `carbonctl watch` shows the same status in a terminal and redraws as
+it changes; piped, it prints one line for each change.
 
 The print job, the files, the history, the camera, the feeder's filament and
 the machine's settings have operations of their own. `send_command` sends any
