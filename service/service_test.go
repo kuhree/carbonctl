@@ -24,46 +24,23 @@ var (
 	quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 )
 
-// direct stands in for the session: a request goes straight to the simulated
-// printer and every frame it answers with comes back as a message.
+// direct is the simulated printer in place of the session, on a clock the
+// test moves.
 type direct struct {
-	printer *simulation.Printer
-	service *Service
-	clock   *clock
-	sent    []sdcp.Command
-}
-
-func (direct *direct) Request(_ context.Context, command sdcp.Command, parameters any) (sdcp.Response, error) {
-	direct.sent = append(direct.sent, command)
-	frame, err := sdcp.Request{Command: command, Parameters: parameters, RequestID: "r", MainboardID: simulation.MainboardID, SentAt: direct.clock.now}.Encode()
-	if err != nil {
-		return sdcp.Response{}, err
-	}
-	var response sdcp.Response
-	for _, answer := range direct.printer.Handle(frame) {
-		message, err := sdcp.Decode(answer)
-		if err != nil {
-			return sdcp.Response{}, err
-		}
-		if reply, ok := message.(sdcp.Response); ok {
-			response = reply
-		}
-		direct.service.HandleMessage(direct.clock.now, message)
-	}
-	return response, nil
+	*simulation.Link
+	clock *clock
 }
 
 func (direct *direct) tick() {
 	direct.clock.now = direct.clock.now.Add(time.Second)
-	direct.printer.Tick()
-	message, _ := sdcp.Decode(direct.printer.StatusFrame())
-	direct.service.HandleMessage(direct.clock.now, message)
+	direct.Link.Tick()
 }
 
 type clock struct{ now time.Time }
 
 type fixture struct {
 	*direct
+	service *Service
 	store   store.Store
 	metrics *sdkmetric.ManualReader
 }
@@ -79,12 +56,14 @@ func start(t *testing.T, events store.Store, model *simulation.Printer) *fixture
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct := &direct{printer: model, service: service, clock: clock}
+	direct := &direct{clock: clock, Link: &simulation.Link{
+		Printer: model, Now: func() time.Time { return clock.now }, Deliver: service.HandleMessage,
+	}}
 	service.SetRequester(direct)
 	if _, err := service.Send(ctx, sdcp.CommandStatus, nil); err != nil {
 		t.Fatal(err)
 	}
-	return &fixture{direct: direct, store: events, metrics: reader}
+	return &fixture{direct: direct, service: service, store: events, metrics: reader}
 }
 
 func (fixture *fixture) metric(t *testing.T, name string, labels map[string]string) float64 {
@@ -164,11 +143,11 @@ func TestAGuardedCommandIsRefusedAndNeverSent(t *testing.T) {
 	fixture := start(t, store.NewMemory(), simulation.New(map[string]int{"part.gcode": 30}))
 	_, _ = fixture.service.Send(ctx, sdcp.CommandStartPrint, map[string]any{"Filename": "/local/part.gcode"})
 	fixture.tick()
-	sentBefore := len(fixture.sent)
+	sentBefore := len(fixture.Sent)
 	_, err := fixture.service.Send(ctx, sdcp.CommandMoveAxis, map[string]any{"Axis": "X"})
 	var refusal printer.Refusal
-	if !errors.As(err, &refusal) || refusal.Reason != "the printer is preparing" || len(fixture.sent) != sentBefore {
-		t.Fatalf("got %v, sent %v", err, fixture.sent)
+	if !errors.As(err, &refusal) || refusal.Reason != "the printer is preparing" || len(fixture.Sent) != sentBefore {
+		t.Fatalf("got %v, sent %v", err, fixture.Sent)
 	}
 	if got := fixture.metric(t, "carbonctl.commands.guarded", map[string]string{"command": "move-axis"}); got != 1 {
 		t.Fatalf("guarded counter is %v", got)
@@ -247,5 +226,37 @@ func TestAStoreThatFailsIsCountedAndTheStateStillFollows(t *testing.T) {
 	}
 	if got := fixture.metric(t, "carbonctl.store.failures", nil); got < 1 {
 		t.Fatalf("store failures counter is %v", got)
+	}
+}
+
+func TestASubscriberGetsEveryUpdateAndASlowOneIsDropped(t *testing.T) {
+	fixture := start(t, store.NewMemory(), simulation.New(map[string]int{"part.gcode": 2}))
+	updates, cancel := fixture.service.Subscribe()
+	defer cancel()
+	slow, _ := fixture.service.Subscribe()
+
+	if _, err := fixture.service.Send(ctx, sdcp.CommandStartPrint, map[string]any{"Filename": "/local/part.gcode"}); err != nil {
+		t.Fatal(err)
+	}
+	update := <-updates
+	if len(update.Records) == 0 || update.State.Job.Filename == "" {
+		t.Fatalf("the first update carries no job: %+v", update)
+	}
+
+	for range SubscriberBufferUpdates + 1 {
+		fixture.tick()
+		for len(updates) > 0 {
+			<-updates
+		}
+	}
+	received := 0
+	for range slow {
+		received++
+	}
+	if received != SubscriberBufferUpdates {
+		t.Fatalf("the slow subscriber got %d updates before it was dropped, want %d", received, SubscriberBufferUpdates)
+	}
+	if dropped := fixture.metric(t, "carbonctl.subscribers.dropped", nil); dropped != 1 {
+		t.Fatalf("dropped subscribers counted %v, want 1", dropped)
 	}
 }

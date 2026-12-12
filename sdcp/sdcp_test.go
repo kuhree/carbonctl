@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,9 +72,10 @@ func TestRequestWithoutParametersSendsAnEmptyObject(t *testing.T) {
 	}
 }
 
-func TestRequestNeedsItsIdentities(t *testing.T) {
-	if _, err := (Request{RequestID: "r1"}).Encode(); !errors.Is(err, ErrMissingMainboardID) {
-		t.Fatalf("got %v", err)
+func TestRequestNeedsItsIdentityButNotTheMainboards(t *testing.T) {
+	encoded, err := (Request{RequestID: "r1"}).Encode()
+	if err != nil || !strings.Contains(string(encoded), `"Topic":"sdcp/request/"`) {
+		t.Fatalf("got %s %v", encoded, err)
 	}
 	if _, err := (Request{MainboardID: mainboardID}).Encode(); !errors.Is(err, ErrMissingRequestID) {
 		t.Fatalf("got %v", err)

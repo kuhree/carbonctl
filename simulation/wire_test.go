@@ -55,3 +55,25 @@ func TestHandleFaults(t *testing.T) {
 		t.Fatalf("a swallowed request answered %q", frames)
 	}
 }
+
+func TestARequestThatNamesNoMainboardIsAnsweredAndOneForAnotherIsNot(t *testing.T) {
+	printer := New(nil)
+	frame := func(mainboardID string) []byte {
+		encoded, err := sdcp.Request{Command: sdcp.CommandStatus, RequestID: "r1", MainboardID: mainboardID, SentAt: time.Unix(1, 0)}.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return encoded
+	}
+	answers := printer.Handle(frame(""))
+	if len(answers) != 2 {
+		t.Fatalf("a request that names no mainboard got %d frames", len(answers))
+	}
+	message, err := sdcp.Decode(answers[0])
+	if response, ok := message.(sdcp.Response); err != nil || !ok || response.MainboardID != MainboardID {
+		t.Fatalf("the answer does not name the mainboard: %+v %v", message, err)
+	}
+	if answers := printer.Handle(frame("another")); answers != nil {
+		t.Fatalf("a request for another mainboard got %d frames", len(answers))
+	}
+}

@@ -1,48 +1,40 @@
 ---
 name: centauri-carbon
-description: Centauri Carbon is an Elegoo printer running OpenCentauri. Use when status shows printing, paused, or stopping, or the camera is the chamber.
+description: The Elegoo Centauri Carbon as carbonctl reports it. Use when reading the printer's phase, deciding whether to pause, resume or stop, or explaining what the printer is doing.
 license: MIT
-compatibility: Elegoo Centauri Carbon on OpenCentauri. Act through carbonctl.
+compatibility: Elegoo Centauri Carbon. Act through carbonctl.
 metadata:
   author: kuhree
 ---
 
 # Centauri Carbon
 
-Control this printer through carbonctl. Load that skill to reach the server. Do not open the printer's WebSocket, discovery port, or camera URL, except to upload and start a print the owner approved (Guardrails).
+Act on this printer through carbonctl only; load that skill to reach it.
 
-## Read the state
+## Read the phase
 
-Trust `state` and `connected`. A filename, progress, or layer count can remain after the print ends. An idle printer is not printing.
+`phase` is carbonctl's reading of the printer's own codes, which the status also carries (`machine_states`, `print_status`).
 
-| state | meaning | control |
+| phase | meaning | what can be sent |
 |---|---|---|
-| printing | a job is running | pause, or stop after the owner confirms |
-| paused | the job is held | resume, or stop after the owner confirms |
-| stopping | stop was accepted, not finished | wait, then read status |
-| stopped, complete, idle | no active job | do not send pause, resume, or stop |
-| error | the printer reported a fault | do not send a control command; report `error_number` |
-| file-transfer, calibrating, testing | busy, not a pauseable print | do not send a control command |
-| unknown | the status did not map | do not send a control command |
+| idle | nothing is running | a print can be started |
+| preparing | a job is checking its file, homing, leveling or heating | pause, or stop with the owner's word |
+| printing | layers are going down | pause, or stop with the owner's word |
+| feeding | the feeder is loading or unloading filament mid-job | wait |
+| pausing, resuming, stopping | a command was accepted and is not finished | wait, then read again |
+| paused | the job is held | resume, or stop with the owner's word |
+| complete, stopped, failed | the job ended; the printer keeps its last numbers | a print can be started |
+| busy | the printer is working outside a print: calibration, a file transfer, a test | wait |
+| unknown | carbonctl has not heard from the printer, or does not know the code | send nothing; report the codes |
 
-`connected: false` means those numbers are the last observation. Do not act on them.
+A filename, a layer count or a progress figure can remain after a job ends. The phase says whether it is running.
 
-Report the temperatures in the status. A 0 can mean the printer did not report that reading. Do not treat a target as the current temperature.
+`failed` comes with `error_number`: report it.
 
-## Act
+## Temperatures
 
-Pause holds the job. Resume continues it. Stop ends it and cannot be undone.
+Each of nozzle, bed and chamber has `current_celsius` and `target_celsius`. A target is not a reading. A target of 0 means the heater is off.
 
-Before stop, load `carbonctl` and follow its stop step. Read status again and report the state you see, including `stopping`.
+## Pause is not stop
 
-## Camera and history
-
-Take one snapshot through carbonctl. It grabs one frame and closes the stream. Do not hold the camera URL open. A held stream can lock other viewers out.
-
-History is a separate query, not the live status. `availability: unavailable` means the query failed, not that the printer has never printed. A history result (`completed`, `exceptional`, `stopped`, `other`) is about a past job.
-
-## Guardrails
-
-Upload and start are not in carbonctl. Once the owner approves a print, upload it with the printer's own HTTP upload and start it with SDCP command 128. The `3d-printing` skill in the owner's Home Repo has the scripts and the checks before a start: https://git.kuhree.com/kuhree.com/home/src/branch/main/skills/3d-printing
-
-Heat, home, move, and delete are not in carbonctl. Say so. Do not do them by another path.
+Pause parks the head and keeps the heat: the job can go on. Stop ends the job and cannot be undone. When a print looks wrong, pause and ask; stop only on the owner's word.

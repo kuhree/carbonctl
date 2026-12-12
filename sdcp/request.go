@@ -6,10 +6,7 @@ import (
 	"time"
 )
 
-var (
-	ErrMissingMainboardID = errors.New("sdcp: request has no mainboard identity")
-	ErrMissingRequestID   = errors.New("sdcp: request has no request identity")
-)
+var ErrMissingRequestID = errors.New("sdcp: request has no request identity")
 
 // fromWebClient is the source the printer's own page names itself as.
 const fromWebClient = 1
@@ -18,7 +15,9 @@ const fromWebClient = 1
 // and the time, so encoding the same request twice gives the same bytes.
 //
 // RequestID is 32 hexadecimal characters: the firmware echoes a dashed UUID
-// with a stray trailing byte.
+// with a stray trailing byte. MainboardID may be empty: the printer answers
+// a request that names no mainboard, which is how its own page sends them,
+// and every answer names the mainboard.
 type Request struct {
 	Command     Command
 	Parameters  any
@@ -29,9 +28,6 @@ type Request struct {
 }
 
 func (request Request) Encode() ([]byte, error) {
-	if request.MainboardID == "" {
-		return nil, ErrMissingMainboardID
-	}
 	if request.RequestID == "" {
 		return nil, ErrMissingRequestID
 	}

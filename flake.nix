@@ -1,5 +1,5 @@
 {
-  description = "An MCP server for an OpenCentauri printer";
+  description = "The server that owns an Elegoo Centauri Carbon: HTTP API, MCP and command line";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -43,6 +43,11 @@
           testScript = ''
             machine.wait_for_unit("carbonctl.service")
             machine.wait_for_open_port(9086)
+            # No printer answers at that address: the API serves, and says so.
+            status = machine.succeed("carbonctl get-status")
+            assert '"is_connected": false' in status, status
+            machine.succeed("carbonctl help | grep send-command")
+            machine.succeed("test -f /var/lib/carbonctl/events.jsonl")
           '';
         };
       });

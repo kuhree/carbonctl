@@ -1,43 +1,39 @@
 ---
 name: carbonctl
-description: carbonctl is the loopback MCP server for an OpenCentauri printer. Use when tools are named carbonctl_* or the process is carbonctl.
+description: carbonctl is the server that owns an Elegoo Centauri Carbon printer, with an HTTP API, MCP tools and a command line. Use when tools are named carbonctl_*, the command is carbonctl, or a task needs the printer.
 license: MIT
-compatibility: A running carbonctl on loopback, pointed at one printer.
+compatibility: A running carbonctl server on loopback, pointed at one printer.
 metadata:
   author: kuhree
 ---
 
 # carbonctl
 
-carbonctl lets an agent watch one printer and pause, resume, or stop the active print. It rejects every other command.
+carbonctl holds the only connection to the printer. Go through it for everything: do not open the printer's websocket, its upload URL or its camera yourself. If carbonctl cannot do something, say so; `send_command` reaches every command the printer has.
 
 ## Reach
 
-The server listens on loopback only, usually `127.0.0.1:9086`. MCP is at `/mcp`. `GET /health` is the process. `GET /ready` is the printer: `ready` means connected, and the last observation is fresh.
+The server listens on loopback, usually `http://127.0.0.1:9086`. Three ways in, all the same operations:
 
-Flags and the NixOS module are in `carbonctl --help` and the repo README. Read those. Do not invent a listen address, a printer URL, or a flag.
+- MCP tools at `/mcp`, named `carbonctl_<operation>`.
+- The command line: `carbonctl <operation> --name value`. `carbonctl help` lists the operations; `carbonctl help <operation>` shows its arguments.
+- HTTP: `/openapi.json` describes every operation; `/docs` renders it.
 
-List tools from the live server. Call only a name that list returns.
+List the operations from the live server and call only what it lists.
+
+## Read
+
+1. `get_status` is the printer now. Trust `phase`, and only when `is_connected` is true and `age_seconds` is small. A false `is_connected` means the numbers are the last ones seen.
+2. `list_events` is what happened, oldest first; `--newest --limit 20` is the recent end. An `unexpected-transition` event is the printer doing something carbonctl did not expect: report it.
+3. `list_jobs` is every print carbonctl watched and how each ended.
+4. To watch a print, follow `carbonctl stream-events` instead of polling `get_status`.
 
 ## Act
 
-1. Read status. Act only when `connected` is true. A false `connected` is the last observation, not a live printer.
-2. Pause only while `state` is `printing`. Resume only while `state` is `paused`. Stop only while `state` is `printing` or `paused`, and only for the `task_id` just read.
-3. Stop ends the print. It is one call, `carbonctl_stop`, with no arguments. Tell the owner the filename, progress, and state, and wait for them before sending it.
-4. Control tools take no arguments. An extra field is an error and does not change the printer.
+1. Read the status first and say what you are about to do to which job.
+2. `pause` holds the job and `resume` continues it. `stop` ends it for good: get the owner's word before sending it, and never send it twice to be sure.
+3. A call that fails says why. `the printer refused ...` is the printer's own answer: read the status and report it; do not retry blindly.
+4. A conflict that names a guard (moving an axis, homing, or starting a print while one is underway) is carbonctl refusing before anything was sent. Do not look for a way around it.
+5. After any command, read the status again and report the phase you see.
 
-The server re-reads status and sends only if that same task is still in the right state. The printer's protocol carries no task id, so a print that ends or starts in the gap can still receive the command.
-
-## Verify
-
-Read status again after a control call. Report the state you see.
-
-`outcome: confirmed` means the printer moved. `accepted-unconfirmed` means the command was sent and the printer had not confirmed within the wait. Read status again either way. Do not send stop a second time to make sure.
-
-A snapshot or history result with `availability: unavailable` is a miss, not a crash. Say so.
-
-## Guardrails
-
-Keep the listen address on loopback. A non-loopback address exits with an error. Do not work around it.
-
-If the tool list has no command for it, say so and stop. Do not open the printer's socket, except to start a print the owner approved (`centauri-carbon`). Load `centauri-carbon` to read the printer. This server is how to act.
+`send_command` takes the SDCP command number and its parameters in the printer's own field names. Use it for what no named operation covers, and prefer the named operation when there is one.

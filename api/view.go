@@ -1,0 +1,160 @@
+package api
+
+import (
+	"encoding/json"
+	"time"
+
+	"git.kuhree.com/kuhree.com/carbonctl/printer"
+	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
+)
+
+// Status is the printer's state in the API's own words: every number has
+// its unit in its name, and the phase is carbonctl's reading of the
+// printer's codes.
+type Status struct {
+	IsConnected      bool          `json:"is_connected" doc:"Whether carbonctl's connection to the printer is up."`
+	ObservedAt       time.Time     `json:"observed_at" doc:"When the printer last sent its status."`
+	AgeSeconds       float64       `json:"age_seconds" doc:"How old that status is."`
+	Phase            printer.Phase `json:"phase" doc:"What the printer is doing: unknown, idle, busy, preparing, printing, feeding, pausing, paused, resuming, stopping, stopped, complete or failed."`
+	Job              *printer.Job  `json:"job,omitempty" doc:"The job underway, or the last one carbonctl saw."`
+	MachineStates    []int         `json:"machine_states" doc:"The printer's own machine state codes (SDCP CurrentStatus)."`
+	PrintStatus      int           `json:"print_status" doc:"The printer's own print status code (SDCP PrintInfo.Status)."`
+	ErrorNumber      int           `json:"error_number" doc:"The printer's error code for the print, 0 when it has none."`
+	ElapsedSeconds   int           `json:"elapsed_seconds"`
+	TotalSeconds     int           `json:"total_seconds" doc:"The printer's estimate for the whole print."`
+	RemainingSeconds int           `json:"remaining_seconds"`
+	SpeedPercent     int           `json:"speed_percent"`
+	Temperatures     Temperatures  `json:"temperatures"`
+	FansPercent      Fans          `json:"fans_percent"`
+	Position         Position      `json:"position_millimetres"`
+	ZOffset          float64       `json:"z_offset_millimetres"`
+	IsLightOn        bool          `json:"is_light_on"`
+	HasFeeder        bool          `json:"has_feeder" doc:"Whether the filament feeder (CANVAS) is connected."`
+	IsTimeLapseOn    bool          `json:"is_time_lapse_on"`
+}
+
+type Temperatures struct {
+	Nozzle  Temperature `json:"nozzle"`
+	Bed     Temperature `json:"bed"`
+	Chamber Temperature `json:"chamber"`
+}
+
+type Temperature struct {
+	Current float64 `json:"current_celsius"`
+	Target  float64 `json:"target_celsius"`
+}
+
+type Fans struct {
+	Model     int `json:"model"`
+	Auxiliary int `json:"auxiliary"`
+	Chamber   int `json:"chamber"`
+}
+
+type Position struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	Z float64 `json:"z"`
+}
+
+func statusOf(state printer.State, now time.Time) Status {
+	status := state.Status
+	view := Status{
+		IsConnected:    state.Connected,
+		ObservedAt:     state.ObservedAt,
+		Phase:          state.Phase,
+		MachineStates:  []int{},
+		PrintStatus:    int(status.Print.Status),
+		ErrorNumber:    status.Print.ErrorNumber,
+		ElapsedSeconds: status.Print.ElapsedSeconds,
+		TotalSeconds:   status.Print.TotalSeconds,
+		SpeedPercent:   status.Print.SpeedPercent,
+		Temperatures: Temperatures{
+			Nozzle:  Temperature{Current: status.NozzleTemperature, Target: status.NozzleTarget},
+			Bed:     Temperature{Current: status.BedTemperature, Target: status.BedTarget},
+			Chamber: Temperature{Current: status.ChamberTemperature, Target: status.ChamberTarget},
+		},
+		FansPercent:   Fans{Model: status.Fans.Model, Auxiliary: status.Fans.Auxiliary, Chamber: status.Fans.Chamber},
+		Position:      Position{X: status.Position.X, Y: status.Position.Y, Z: status.Position.Z},
+		ZOffset:       status.ZOffset,
+		IsLightOn:     bool(status.Light.On),
+		HasFeeder:     bool(status.FeederConnected),
+		IsTimeLapseOn: bool(status.TimeLapse),
+	}
+	if view.Phase == "" {
+		view.Phase = printer.PhaseUnknown
+	}
+	if !state.ObservedAt.IsZero() {
+		view.AgeSeconds = now.Sub(state.ObservedAt).Seconds()
+	}
+	if remaining := status.Print.TotalSeconds - status.Print.ElapsedSeconds; remaining > 0 {
+		view.RemainingSeconds = remaining
+	}
+	for _, machineState := range status.MachineStates {
+		view.MachineStates = append(view.MachineStates, int(machineState))
+	}
+	if state.Job.TaskID != "" {
+		job := state.Job
+		view.Job = &job
+	}
+	return view
+}
+
+// Printer is what the printer says of itself.
+type Printer struct {
+	Name                string   `json:"name"`
+	MachineName         string   `json:"machine_name"`
+	BrandName           string   `json:"brand_name"`
+	FirmwareVersion     string   `json:"firmware_version"`
+	ProtocolVersion     string   `json:"protocol_version"`
+	MainboardID         string   `json:"mainboard_id"`
+	Address             string   `json:"address"`
+	Capabilities        []string `json:"capabilities"`
+	FileTypes           []string `json:"file_types"`
+	RemainingBytes      int64    `json:"remaining_bytes" doc:"Free storage on the printer."`
+	IsCameraConnected   bool     `json:"is_camera_connected"`
+	IsUSBDiskConnected  bool     `json:"is_usb_disk_connected"`
+	VideoStreams        int      `json:"video_streams" doc:"Video streams open now."`
+	MaximumVideoStreams int      `json:"maximum_video_streams"`
+}
+
+func printerOf(attributes sdcp.Attributes) Printer {
+	list := func(values []string) []string {
+		if values == nil {
+			return []string{}
+		}
+		return values
+	}
+	return Printer{
+		Name: attributes.Name, MachineName: attributes.MachineName, BrandName: attributes.BrandName,
+		FirmwareVersion: attributes.FirmwareVersion, ProtocolVersion: attributes.ProtocolVersion,
+		MainboardID: attributes.MainboardID, Address: attributes.MainboardAddress,
+		Capabilities: list(attributes.Capabilities), FileTypes: list(attributes.FileTypes),
+		RemainingBytes:    attributes.RemainingBytes,
+		IsCameraConnected: bool(attributes.CameraConnected), IsUSBDiskConnected: bool(attributes.USBDiskConnected),
+		VideoStreams: attributes.VideoStreams, MaximumVideoStreams: attributes.MaximumVideoStreams,
+	}
+}
+
+// CommandResult is the printer's answer to one command.
+type CommandResult struct {
+	Command         int    `json:"command" doc:"The SDCP command number."`
+	Name            string `json:"name"`
+	Acknowledgement int    `json:"acknowledgement" doc:"The printer's verdict; 0 is success."`
+	IsAccepted      bool   `json:"is_accepted"`
+	Refusal         string `json:"refusal,omitempty" doc:"Why the printer refused, where the protocol says."`
+	Data            any    `json:"data,omitempty" doc:"The answer's data as the printer sent it."`
+}
+
+func resultOf(response sdcp.Response) CommandResult {
+	result := CommandResult{
+		Command: int(response.Command), Name: response.Command.Name(),
+		Acknowledgement: int(response.Acknowledgement), IsAccepted: response.Acknowledgement == sdcp.Accepted,
+	}
+	if !result.IsAccepted {
+		result.Refusal = sdcp.Refusal(response.Command, response.Acknowledgement)
+	}
+	if len(response.Data) > 0 {
+		_ = json.Unmarshal(response.Data, &result.Data)
+	}
+	return result
+}

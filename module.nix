@@ -1,5 +1,6 @@
-# carbonctl as a sandboxed service: it listens on loopback for MCP clients
-# on this machine and talks only to the printer.
+# carbonctl as a sandboxed service: it owns the printer, serves its API and
+# MCP on loopback, and may reach the printer and nothing else off this
+# machine.
 self:
 {
   config,
@@ -9,12 +10,10 @@ self:
 }:
 let
   cfg = config.services.carbonctl;
-  url = "http://${cfg.printer}";
-  state = "/var/lib/carbonctl";
 in
 {
   options.services.carbonctl = {
-    enable = lib.mkEnableOption "carbonctl, an MCP server for an OpenCentauri printer";
+    enable = lib.mkEnableOption "carbonctl, the server that owns an Elegoo Centauri Carbon";
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
@@ -29,45 +28,59 @@ in
     port = lib.mkOption {
       type = lib.types.port;
       default = 9086;
-      description = "Loopback port MCP clients connect to.";
+      description = "Loopback port of the API; MCP is at /mcp on it.";
     };
-    snapshotRetention = lib.mkOption {
+    user = lib.mkOption {
       type = lib.types.str;
-      default = "72h";
-      description = "How long camera snapshots are kept (a Go duration).";
+      default = "carbonctl";
+      readOnly = true;
+      description = "The user the service runs as, for a firewall rule that lets only it reach the printer.";
+    };
+    telemetryEndpoint = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "http://127.0.0.1:4318";
+      description = "OTLP over HTTP collector for traces, metrics and logs. Without one, only the journal gets the logs.";
     };
   };
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];
+    environment.sessionVariables.CARBONCTL_SERVER = "http://127.0.0.1:${toString cfg.port}";
+
+    users.users.${cfg.user} = {
+      isSystemUser = true;
+      group = cfg.user;
+    };
+    users.groups.${cfg.user} = { };
 
     systemd.services.carbonctl = {
-      description = "carbonctl, MCP server for an OpenCentauri printer";
+      description = "carbonctl, the server that owns the 3D printer";
       wantedBy = [ "multi-user.target" ];
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
+      environment = lib.optionalAttrs (cfg.telemetryEndpoint != null) {
+        OTEL_EXPORTER_OTLP_ENDPOINT = cfg.telemetryEndpoint;
+      };
       serviceConfig = {
         ExecStart = lib.escapeShellArgs [
           (lib.getExe cfg.package)
+          "serve"
           "--listen"
           "127.0.0.1:${toString cfg.port}"
-          "--printer-url"
-          "ws://${cfg.printer}:3030/websocket"
-          "--camera-url"
-          "${url}:3031/video"
-          "--state"
-          "${state}/state.json"
-          "--snapshot-dir"
-          "${state}/snapshots"
-          "--snapshot-retention"
-          cfg.snapshotRetention
+          "--printer"
+          cfg.printer
+          "--state-directory"
+          "/var/lib/carbonctl"
         ];
-        DynamicUser = true;
+        User = cfg.user;
+        Group = cfg.user;
         StateDirectory = "carbonctl";
         Restart = "on-failure";
         RestartSec = 5;
         ProtectSystem = "strict";
         ProtectHome = true;
+        PrivateTmp = true;
         PrivateDevices = true;
         NoNewPrivileges = true;
         CapabilityBoundingSet = "";
@@ -75,7 +88,7 @@ in
           "AF_INET"
           "AF_INET6"
         ];
-        # Its clients on this machine and the printer, nothing else.
+        # Its clients and the collector on this machine, and the printer.
         IPAddressDeny = "any";
         IPAddressAllow = [
           "localhost"
