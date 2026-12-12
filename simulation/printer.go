@@ -5,6 +5,7 @@
 package simulation
 
 import (
+	"bytes"
 	"fmt"
 
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
@@ -20,6 +21,10 @@ const (
 	// FaultHangAfterStart accepts a start, reports the machine as printing
 	// and never loads the job, as seen on 2026-12-09.
 	FaultHangAfterStart
+	// FaultLateTask shows a started job's status at once and its task and
+	// filename only when preparation is over, as seen on 2026-12-12 (50
+	// seconds).
+	FaultLateTask
 )
 
 var preparation = []sdcp.PrintStatus{
@@ -33,6 +38,13 @@ type Printer struct {
 	tasksStarted    int
 	preparationStep int
 	hung            bool
+	lateTask        sdcp.PrintInfo
+	videoEnabled    bool
+	history         []sdcp.Task
+	uploads         map[string]*bytes.Buffer
+
+	// VideoAddress is what the printer names as its camera's address.
+	VideoAddress string
 }
 
 // New is an idle printer holding the files given, each with its layer count.
@@ -108,6 +120,10 @@ func (printer *Printer) start(filename string) sdcp.Acknowledgement {
 		TotalLayers:  layers,
 		SpeedPercent: 100,
 	}
+	if printer.faults[FaultLateTask] {
+		printer.lateTask = printer.status.Print
+		printer.status.Print.TaskID, printer.status.Print.Filename, printer.status.Print.TotalLayers = "", "", 0
+	}
 	return sdcp.Accepted
 }
 
@@ -122,6 +138,10 @@ func (printer *Printer) Tick() {
 			print.Status = preparation[printer.preparationStep]
 		} else {
 			print.Status = sdcp.PrintPrinting
+			if printer.lateTask.TaskID != "" {
+				print.TaskID, print.Filename, print.TotalLayers = printer.lateTask.TaskID, printer.lateTask.Filename, printer.lateTask.TotalLayers
+				printer.lateTask = sdcp.PrintInfo{}
+			}
 		}
 	case sdcp.PrintPrinting:
 		print.CurrentLayer++
@@ -140,6 +160,7 @@ func (printer *Printer) Tick() {
 }
 
 func (printer *Printer) end(status sdcp.PrintStatus) {
+	printer.record(status)
 	printer.status.Print.Status = status
 	printer.status.MachineStates = []sdcp.MachineState{sdcp.MachineIdle}
 }

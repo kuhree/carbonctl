@@ -37,7 +37,7 @@ func startServer(t *testing.T, files map[string]int, stateDirectory string) *run
 	stopped := make(chan error, 1)
 	go func() {
 		stopped <- serveOn(ctx, listener, serveConfig{
-			websocketURL: host.URL(), stateDirectory: stateDirectory,
+			websocketURL: host.URL(), uploadURL: "http://" + host.Address(), stateDirectory: stateDirectory,
 		})
 	}()
 	running := &running{t: t, host: host, server: "http://" + listener.Addr().String(), stateDirectory: stateDirectory}
@@ -172,5 +172,64 @@ func TestTheServerListensOnLoopbackOnly(t *testing.T) {
 	}
 	if err := serve(context.Background(), nil, io.Discard); err == nil || !strings.Contains(err.Error(), "--printer") {
 		t.Fatalf("serve without a printer gave %v", err)
+	}
+}
+
+func TestAPrintFromFileToFinishOverTheCommandLine(t *testing.T) {
+	running := startServer(t, nil, t.TempDir())
+	defer running.stop()
+	running.eventually("the printer is idle", []string{"get-status"}, hasPhase("idle"))
+
+	file := filepath.Join(t.TempDir(), "bracket.gcode")
+	if err := os.WriteFile(file, []byte("G1 X1\n;LAYER_CHANGE\nG1 X2\n;LAYER_CHANGE\nG1 X3\n;LAYER_CHANGE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := running.carbonctl("upload-file", "--name", "bracket.gcode", "--file", file); err != nil || !strings.Contains(output, `"path": "/local/bracket.gcode"`) {
+		t.Fatalf("the upload gave %q %v", output, err)
+	}
+	if output, err := running.carbonctl("list-files"); err != nil || !strings.Contains(output, `"total_layers": 3`) {
+		t.Fatalf("the files are %q %v", output, err)
+	}
+	if output, err := running.carbonctl("start", "--filename", "bracket.gcode"); err != nil || !strings.Contains(output, `"filename": "bracket.gcode"`) {
+		t.Fatalf("the start gave %q %v", output, err)
+	}
+
+	waited := make(chan string, 1)
+	go func() {
+		var output bytes.Buffer
+		if err := run(context.Background(), []string{"wait", "--server", running.server}, &output, io.Discard); err != nil {
+			output.WriteString("error: " + err.Error())
+		}
+		waited <- output.String()
+	}()
+	var lines string
+	for step := 0; lines == "" && step < 400; step++ {
+		running.host.Tick()
+		select {
+		case lines = <-waited:
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if !strings.HasPrefix(lines, `{"`) || !strings.Contains(lines, `"kind":"waiting"`) || !strings.Contains(lines, `"kind":"job-ended"`) ||
+		!strings.Contains(lines, `"outcome":"complete"`) || strings.Contains(lines, "layer-changed") || strings.Contains(lines, "error:") {
+		t.Fatalf("the wait printed:\n%s", lines)
+	}
+
+	if output, err := running.carbonctl("wait"); err != nil || strings.Count(output, "\n") != 1 || !strings.Contains(output, `"phase":"complete"`) {
+		t.Fatalf("a wait with no job underway gave %q %v", output, err)
+	}
+	if output, err := running.carbonctl("get-history"); err != nil || !strings.Contains(output, `"outcome": "completed"`) {
+		t.Fatalf("the history is %q %v", output, err)
+	}
+
+	picture := filepath.Join(t.TempDir(), "chamber.jpg")
+	if _, err := running.carbonctl("get-snapshot", "--output", picture); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := os.ReadFile(picture); err != nil || !bytes.Equal(saved, simulation.Frame) {
+		t.Fatalf("the picture is %x %v", saved, err)
+	}
+	if _, err := running.carbonctl("get-snapshot"); err == nil || !strings.Contains(err.Error(), "--output") {
+		t.Fatalf("a picture with nowhere to go gave %v", err)
 	}
 }

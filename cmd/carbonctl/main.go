@@ -32,6 +32,7 @@ const usage = `carbonctl owns an Elegoo Centauri Carbon and serves it over an HT
 
   carbonctl serve --printer <address>     run the server
   carbonctl <operation> [--name value]    call one operation of a running server
+  carbonctl wait                          follow the job underway until it ends
   carbonctl help <operation>              show an operation's arguments
 
 The server is %s unless --server or %s names another.
@@ -60,6 +61,8 @@ func run(ctx context.Context, words []string, output, journal io.Writer) error {
 	switch words[0] {
 	case "serve":
 		return serve(ctx, words[1:], journal)
+	case "wait":
+		return wait(ctx, operations, words[1:], output)
 	case "version", "--version":
 		fmt.Fprintln(output, version)
 		return nil
@@ -86,10 +89,7 @@ func run(ctx context.Context, words []string, output, journal io.Writer) error {
 // words --server, --file and --output are the command line's own; the rest
 // are the operation's arguments.
 func call(ctx context.Context, operation client.Operation, words []string, output io.Writer) error {
-	server := os.Getenv(serverEnvironment)
-	if server == "" {
-		server = defaultServer
-	}
+	server := serverFromEnvironment()
 	var filePath, outputPath string
 	own := map[string]*string{"--server": &server, "--file": &filePath, "--output": &outputPath}
 	var rest []string
@@ -130,6 +130,13 @@ func call(ctx context.Context, operation client.Operation, words []string, outpu
 		return err
 	}
 	return show(result, outputPath, output)
+}
+
+func serverFromEnvironment() string {
+	if server := os.Getenv(serverEnvironment); server != "" {
+		return server
+	}
+	return defaultServer
 }
 
 // follow copies a stream to the output until it ends or the command is

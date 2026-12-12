@@ -91,13 +91,13 @@ func TestEveryOfferedOperationIsATool(t *testing.T) {
 			t.Errorf("%s: a tool is %v, offered is %v", operation.ID, names[ToolPrefix+operation.ID], Offered(operation))
 		}
 	}
-	for _, name := range []string{"carbonctl_get_status", "carbonctl_pause", "carbonctl_resume", "carbonctl_stop"} {
+	for _, name := range []string{"carbonctl_get_status", "carbonctl_get_snapshot", "carbonctl_get_history", "carbonctl_pause", "carbonctl_resume", "carbonctl_stop"} {
 		if !names[name] {
 			t.Errorf("the tool %s, which agents already call, is gone", name)
 		}
 	}
-	if names["carbonctl_stream_events"] {
-		t.Error("a stream is offered as a tool")
+	if names["carbonctl_stream_events"] || names["carbonctl_stream_camera"] || names["carbonctl_upload_file"] {
+		t.Error("a stream or a file upload is offered as a tool")
 	}
 }
 

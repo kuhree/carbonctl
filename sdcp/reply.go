@@ -67,6 +67,9 @@ const (
 	TaskStopped   TaskStatus = 3
 )
 
+// TimeLapseRecorded is the TimeLapseVideoStatus of a task that has a video.
+const TimeLapseRecorded = 1
+
 type Task struct {
 	ID            string     `json:"TaskId"`
 	FilePath      string     `json:"TaskName"`
@@ -76,7 +79,11 @@ type Task struct {
 	Status        TaskStatus `json:"TaskStatus"`
 	ErrorReason   int        `json:"ErrorStatusReason"`
 	PrintedLayers int        `json:"AlreadyPrintLayer"`
-	Slice         struct {
+	// TimeLapseStatus is TimeLapseRecorded when the task has a video, as the printer's own
+	// page reads it; 4 was seen on tasks without one (2026-12-12).
+	TimeLapseStatus int    `json:"TimeLapseVideoStatus"`
+	TimeLapsePath   string `json:"TimeLapseVideoUrl"`
+	Slice           struct {
 		TotalLayers int `json:"total_layer_numbers"`
 	} `json:"SliceInformation"`
 }

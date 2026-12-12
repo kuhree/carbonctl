@@ -193,7 +193,7 @@ func TestPauseResumeAndStopReachThePrinter(t *testing.T) {
 	}
 }
 
-type problem struct {
+type problemBody struct {
 	Status int    `json:"status"`
 	Detail string `json:"detail"`
 }
@@ -204,7 +204,7 @@ func TestWhatGoesWrongSaysWhoseFaultItWas(t *testing.T) {
 		fixture.startPrint("part.gcode")
 		fixture.tick()
 		sent := len(fixture.link.Sent)
-		var got problem
+		var got problemBody
 		answer := fixture.call(http.MethodPost, "/commands/401", `{"parameters":{"Axis":"X","Step":10}}`, &got)
 		if answer.Code != http.StatusConflict || !strings.Contains(got.Detail, "move-axis") || len(fixture.link.Sent) != sent {
 			t.Fatalf("answered %d %s, sent %v", answer.Code, answer.Body, fixture.link.Sent[sent:])
@@ -212,7 +212,7 @@ func TestWhatGoesWrongSaysWhoseFaultItWas(t *testing.T) {
 	})
 	t.Run("the printer refuses a typed operation: conflict", func(t *testing.T) {
 		fixture := start(t, nil)
-		var got problem
+		var got problemBody
 		answer := fixture.call(http.MethodPost, "/print/pause", "", &got)
 		if answer.Code != http.StatusConflict || !strings.Contains(got.Detail, "the printer refused pause-print") {
 			t.Fatalf("answered %d %s", answer.Code, answer.Body)
@@ -383,6 +383,21 @@ func TestRandomCallsNeverBreakTheAPI(t *testing.T) {
 		{http.MethodPost, "/commands/128", `{"parameters":{"Filename":"/local/missing.gcode"}}`},
 		{http.MethodPost, "/commands/401", `{"parameters":{"Axis":"X","Step":1}}`},
 		{http.MethodPost, "/commands/258", `{"parameters":{"Url":"/local"}}`},
+		{http.MethodPost, "/print/start", `{"filename":"part.gcode"}`},
+		{http.MethodPost, "/print/start", `{"filename":"missing.gcode"}`},
+		{http.MethodPost, "/print/start", `{"filename":""}`},
+		{http.MethodGet, "/files", ""},
+		{http.MethodGet, "/files/details?path=/local/part.gcode", ""},
+		{http.MethodGet, "/files/details", ""},
+		{http.MethodGet, "/history?limit=3", ""},
+		{http.MethodGet, "/history?limit=0", ""},
+		{http.MethodPost, "/machine/move", `{"axis":"X","distance_millimetres":1}`},
+		{http.MethodPost, "/machine/home", `{"axes":"XYZ"}`},
+		{http.MethodPost, "/machine/settings", `{"model_fan_percent":50}`},
+		{http.MethodPost, "/machine/settings", `{"speed_percent":0}`},
+		{http.MethodGet, "/materials", ""},
+		{http.MethodPost, "/files/delete", `{"paths":[]}`},
+		{http.MethodPost, "/history/delete", `{"task_ids":["task-1"]}`},
 		{http.MethodPost, "/commands/99999", `{}`},
 		{http.MethodPost, "/commands/-1", `{}`},
 		{http.MethodPost, "/commands/128", `{"parameters":"not an object"}`},

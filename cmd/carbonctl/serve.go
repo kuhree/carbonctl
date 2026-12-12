@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
 
 	"git.kuhree.com/kuhree.com/carbonctl/api"
+	"git.kuhree.com/kuhree.com/carbonctl/camera"
 	"git.kuhree.com/kuhree.com/carbonctl/client"
 	"git.kuhree.com/kuhree.com/carbonctl/mcp"
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
@@ -23,6 +25,7 @@ import (
 	"git.kuhree.com/kuhree.com/carbonctl/session"
 	"git.kuhree.com/kuhree.com/carbonctl/store"
 	"git.kuhree.com/kuhree.com/carbonctl/telemetry"
+	"git.kuhree.com/kuhree.com/carbonctl/upload"
 )
 
 const (
@@ -41,6 +44,7 @@ type serveConfig struct {
 	listenAddress  string
 	printerAddress string
 	websocketURL   string
+	uploadURL      string
 	stateDirectory string
 }
 
@@ -51,6 +55,7 @@ func serve(ctx context.Context, words []string, journal io.Writer) error {
 	flags.StringVar(&config.listenAddress, "listen", "127.0.0.1:9086", "the loopback address the API listens on")
 	flags.StringVar(&config.printerAddress, "printer", "", "the printer's address")
 	flags.StringVar(&config.websocketURL, "printer-websocket", "", "the printer's websocket, when it is not ws://<printer>:3030/websocket")
+	flags.StringVar(&config.uploadURL, "printer-upload", "", "where the printer takes uploads, when it is not http://<printer>")
 	flags.StringVar(&config.stateDirectory, "state-directory", ".", "where the event log is kept")
 	if err := flags.Parse(words); err != nil {
 		return err
@@ -60,6 +65,9 @@ func serve(ctx context.Context, words []string, journal io.Writer) error {
 	}
 	if config.websocketURL == "" {
 		config.websocketURL = "ws://" + net.JoinHostPort(config.printerAddress, strconv.Itoa(sdcp.WebsocketPort)) + "/websocket"
+	}
+	if config.uploadURL == "" {
+		config.uploadURL = "http://" + config.printerAddress
 	}
 	listener, err := listenOnLoopback(config.listenAddress)
 	if err != nil {
@@ -116,7 +124,11 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 	if err != nil {
 		return err
 	}
-	printerAPI := api.New(api.Config{Source: printerService})
+	printerAPI := api.New(api.Config{
+		Source:   printerService,
+		Camera:   camera.Camera{Requester: printerService, HTTP: &http.Client{}, MeterProvider: otel.GetMeterProvider()},
+		Uploader: upload.Uploader{BaseURL: config.uploadURL, HTTP: &http.Client{}, MeterProvider: otel.GetMeterProvider()},
+	})
 	mux := http.NewServeMux()
 	mux.Handle("/", printerAPI)
 	mux.Handle("/mcp", mcp.NewHandler(mcp.NewServer(version, operations, client.Client{

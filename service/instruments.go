@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -20,6 +21,7 @@ type instruments struct {
 	guarded       metric.Int64Counter
 	storeFailures metric.Int64Counter
 	dropped       metric.Int64Counter
+	starts        metric.Int64Counter
 }
 
 // newInstruments registers the counters and the gauges. A gauge is read from
@@ -44,6 +46,7 @@ func newInstruments(provider metric.MeterProvider, service *Service) (instrument
 	result.jobs = counter("carbonctl.printer.jobs", "Jobs ended, by outcome.")
 	result.guarded = counter("carbonctl.commands.guarded", "Commands a guard refused, by command.")
 	result.storeFailures = counter("carbonctl.store.failures", "Writes of events to the store that failed.")
+	result.starts = counter("carbonctl.print.starts", "Starts of a print, by outcome and whether the start was sent again.")
 	result.dropped = counter("carbonctl.subscribers.dropped", "Subscribers dropped for falling behind.")
 	if err != nil {
 		return result, err
@@ -131,4 +134,21 @@ func (instruments instruments) countStoreFailure(ctx context.Context) {
 
 func (instruments instruments) countDroppedSubscriber(ctx context.Context) {
 	instruments.dropped.Add(ctx, 1)
+}
+
+func (instruments instruments) countStart(ctx context.Context, err error, attempts int) {
+	var refused StartRefused
+	var guarded printer.Refusal
+	outcome := "started"
+	switch {
+	case errors.As(err, &refused):
+		outcome = "refused"
+	case errors.As(err, &guarded):
+		outcome = "guarded"
+	case errors.Is(err, ErrStartNotConfirmed):
+		outcome = "unconfirmed"
+	case err != nil:
+		outcome = "failed"
+	}
+	instruments.starts.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome), attribute.Bool("retried", attempts > 1)))
 }

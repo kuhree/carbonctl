@@ -260,3 +260,84 @@ func TestASubscriberGetsEveryUpdateAndASlowOneIsDropped(t *testing.T) {
 		t.Fatalf("dropped subscribers counted %v, want 1", dropped)
 	}
 }
+
+func TestStartPrintReturnsTheJobThePrinterShows(t *testing.T) {
+	fixture := start(t, store.NewMemory(), simulation.New(map[string]int{"part.gcode": 3}))
+	started, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/part.gcode"})
+	if err != nil || started.Phase != printer.PhasePreparing || started.Job.TaskID != "task-1" || started.Job.Filename != "part.gcode" {
+		t.Fatalf("got %+v %v", started, err)
+	}
+	if started := fixture.metric(t, "carbonctl.print.starts", map[string]string{"outcome": "started"}); started != 1 {
+		t.Fatalf("starts counted %v", started)
+	}
+}
+
+func TestStartPrintSendsARefusedStartOnceMore(t *testing.T) {
+	model := simulation.New(map[string]int{"part.gcode": 3})
+	model.Inject(simulation.FaultRefuseNextStart)
+	fixture := start(t, store.NewMemory(), model)
+	sent := len(fixture.Sent)
+	started, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/part.gcode"})
+	if err != nil || started.Job.TaskID == "" || len(fixture.Sent)-sent != 2 {
+		t.Fatalf("got %+v %v after %d commands", started, err, len(fixture.Sent)-sent)
+	}
+}
+
+func TestStartPrintGivesUpOnAFileThatIsNotThere(t *testing.T) {
+	fixture := start(t, store.NewMemory(), simulation.New(nil))
+	sent := len(fixture.Sent)
+	_, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/missing.gcode"})
+	var refused StartRefused
+	if !errors.As(err, &refused) || refused.Attempts != printer.StartAttemptsMaximum || len(fixture.Sent)-sent != printer.StartAttemptsMaximum {
+		t.Fatalf("got %v after %d commands", err, len(fixture.Sent)-sent)
+	}
+	if err.Error() != "the printer refused the start: the file was not found" {
+		t.Fatalf("got %q", err)
+	}
+}
+
+func TestStartPrintDoesNotTakeAcceptanceForAStartedPrint(t *testing.T) {
+	model := simulation.New(map[string]int{"part.gcode": 3})
+	model.Inject(simulation.FaultHangAfterStart)
+	clock := &clock{now: epoch}
+	service, err := New(ctx, Config{Store: store.NewMemory(), Now: func() time.Time { return clock.now }, Logger: quiet, StartConfirmationTimeout: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.SetRequester(&simulation.Link{Printer: model, Now: func() time.Time { return clock.now }, Deliver: service.HandleMessage})
+	if _, err := service.Send(ctx, sdcp.CommandStatus, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/part.gcode"}); !errors.Is(err, ErrStartNotConfirmed) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestStartPrintTakesAJobAtWorkWithoutItsTask(t *testing.T) {
+	model := simulation.New(map[string]int{"part.gcode": 3})
+	model.Inject(simulation.FaultLateTask)
+	fixture := start(t, store.NewMemory(), model)
+	started, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/part.gcode"})
+	if err != nil || started.Phase != printer.PhasePreparing || started.Job.Exists() {
+		t.Fatalf("got %+v %v", started, err)
+	}
+	for range 6 {
+		fixture.Tick()
+	}
+	if job := fixture.service.State().Job; job.Filename != "part.gcode" || !job.Active() {
+		t.Fatalf("the job the printer named late is %+v", job)
+	}
+}
+
+func TestStartPrintIsGuardedWhileAJobIsUnderway(t *testing.T) {
+	fixture := start(t, store.NewMemory(), simulation.New(map[string]int{"part.gcode": 30, "other.gcode": 3}))
+	if _, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/part.gcode"}); err != nil {
+		t.Fatal(err)
+	}
+	sent := len(fixture.Sent)
+	_, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/other.gcode"})
+	var guarded printer.Refusal
+	if !errors.As(err, &guarded) || len(fixture.Sent) != sent {
+		t.Fatalf("got %v, sent %v", err, fixture.Sent[sent:])
+	}
+}

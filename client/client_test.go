@@ -219,3 +219,52 @@ func FuzzParseArguments(f *testing.F) {
 		}
 	})
 }
+
+func TestAFileAndAStreamAreToldApart(t *testing.T) {
+	upload := operation(t, "upload_file")
+	if !upload.TakesFile() || len(upload.Arguments()) != 1 || upload.Arguments()[0].Name != "name" {
+		t.Fatalf("upload_file reads as %+v", upload)
+	}
+	if _, err := upload.NewRequest(context.Background(), "http://server", map[string]any{"name": "part.gcode"}, nil); err == nil || !strings.Contains(err.Error(), "needs a file") {
+		t.Fatalf("an upload without a file gave %v", err)
+	}
+	request, err := upload.NewRequest(context.Background(), "http://server", map[string]any{"name": "my part.gcode"}, strings.NewReader("G1"))
+	if err != nil || request.Method != http.MethodPut || request.URL.String() != "http://server/files/my%20part.gcode" || request.Header.Get("Content-Type") != "application/octet-stream" {
+		t.Fatalf("got %v %v", request, err)
+	}
+	for _, id := range []string{"stream_events", "stream_camera"} {
+		if !operation(t, id).IsStream {
+			t.Errorf("%s is not read as a stream", id)
+		}
+	}
+	if operation(t, "get_snapshot").IsStream {
+		t.Error("a snapshot is read as a stream")
+	}
+}
+
+func TestReadStreamGivesEachEventAndStopsWhenTold(t *testing.T) {
+	stream := ": a comment\n\nevent: status\ndata: {\"a\":1}\n\nid: 7\nevent: record\ndata: first\ndata: second\nretry: 5\n\nevent: status\ndata: last\n\n"
+	var events []client.StreamEvent
+	if err := client.ReadStream(strings.NewReader(stream), func(event client.StreamEvent) bool {
+		events = append(events, event)
+		return len(events) < 2
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []client.StreamEvent{{Name: "status", Data: `{"a":1}`}, {Name: "record", ID: "7", Data: "first\nsecond"}}
+	if !reflect.DeepEqual(events, want) {
+		t.Fatalf("got %+v", events)
+	}
+}
+
+func FuzzReadStream(f *testing.F) {
+	f.Add("event: status\ndata: {}\n\n")
+	f.Fuzz(func(t *testing.T, stream string) {
+		_ = client.ReadStream(strings.NewReader(stream), func(event client.StreamEvent) bool {
+			if event.Data == "" {
+				t.Fatalf("an event with no data was handed over: %+v", event)
+			}
+			return true
+		})
+	})
+}

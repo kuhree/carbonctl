@@ -10,7 +10,7 @@ flowchart LR
   L[Command line] --> A
   W[Pages] --> A
   A[HTTP API<br/>openapi.json] --> S[carbonctl server]
-  S -->|WebSocket, SDCP| P[Printer]
+  S -->|WebSocket, SDCP<br/>upload, camera| P[Printer]
   S --> E[(Event log)]
   S -->|OTLP| T[Traces, metrics, logs]
 ```
@@ -21,7 +21,10 @@ flowchart LR
 carbonctl serve --printer 192.168.1.50   # the server, on 127.0.0.1:9086
 carbonctl help                            # every operation
 carbonctl get-status
-carbonctl stream-events                   # follow the printer as it changes
+carbonctl upload-file --name part.gcode --file part.gcode
+carbonctl start --filename part.gcode     # answers once the job is at work
+carbonctl wait                            # one line for each change, until the job ends
+carbonctl get-snapshot --output chamber.jpg
 carbonctl send-command --command 258 --parameters '{"Url":"/local"}'
 ```
 
@@ -30,8 +33,9 @@ Each operation of the API has one identity, and that is its name everywhere:
 command `carbonctl get-status`. The API describes itself at `/openapi.json`
 and `/docs`; MCP is at `/mcp`.
 
-`send_command` sends any SDCP command, so nothing the printer can do is out of
-reach. carbonctl refuses a command only where it would wreck a running print:
+The print job, the files, the history, the camera, the feeder's filament and
+the machine's settings have operations of their own. `send_command` sends any
+other SDCP command, so nothing the printer can do is out of reach. carbonctl refuses a command only where it would wreck a running print:
 moving or homing an axis, or starting a second print. Everything else goes to
 the printer, which answers for itself.
 

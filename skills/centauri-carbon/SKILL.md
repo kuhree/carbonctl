@@ -35,6 +35,14 @@ A filename, a layer count or a progress figure can remain after a job ends. The 
 
 Each of nozzle, bed and chamber has `current_celsius` and `target_celsius`. A target is not a reading. A target of 0 means the heater is off.
 
+## Camera
+
+`get_snapshot` shows the chamber. A picture is the check for what numbers cannot say: whether the first layer stuck, whether the part came loose, whether filament is piling on the nozzle. With the light off the picture is nearly black (`is_light_on`; `set_machine_settings` turns the light on).
+
+## Feeder
+
+`has_feeder` says whether the CANVAS feeder is attached. `get_materials` lists its trays with the filament in each; a multi-colour start maps each colour of the file to a tray with `slots`.
+
 ## Pause is not stop
 
 Pause parks the head and keeps the heat: the job can go on. Stop ends the job and cannot be undone. When a print looks wrong, pause and ask; stop only on the owner's word.

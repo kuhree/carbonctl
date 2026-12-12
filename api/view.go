@@ -65,8 +65,8 @@ func statusOf(state printer.State, now time.Time) Status {
 		MachineStates:  []int{},
 		PrintStatus:    int(status.Print.Status),
 		ErrorNumber:    status.Print.ErrorNumber,
-		ElapsedSeconds: status.Print.ElapsedSeconds,
-		TotalSeconds:   status.Print.TotalSeconds,
+		ElapsedSeconds: int(status.Print.ElapsedSeconds),
+		TotalSeconds:   int(status.Print.TotalSeconds),
 		SpeedPercent:   status.Print.SpeedPercent,
 		Temperatures: Temperatures{
 			Nozzle:  Temperature{Current: status.NozzleTemperature, Target: status.NozzleTarget},
@@ -86,7 +86,7 @@ func statusOf(state printer.State, now time.Time) Status {
 	if !state.ObservedAt.IsZero() {
 		view.AgeSeconds = now.Sub(state.ObservedAt).Seconds()
 	}
-	if remaining := status.Print.TotalSeconds - status.Print.ElapsedSeconds; remaining > 0 {
+	if remaining := int(status.Print.TotalSeconds - status.Print.ElapsedSeconds); remaining > 0 {
 		view.RemainingSeconds = remaining
 	}
 	for _, machineState := range status.MachineStates {
