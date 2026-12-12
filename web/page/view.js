@@ -240,21 +240,16 @@ export function describeFile(file) {
   return { name: file?.name || file?.path || "Unnamed file", detail: details.join(" · ") };
 }
 
-const historyNameFields = ["filename", "name", "task_name", "TaskName", "task_id", "TaskId"];
-const historyDetailMaximum = 4;
-
-// describeHistoryTask reads one task of the printer's own history, whose
-// fields the page does not know: the first name-like field is the name and
-// the first few plain values are the detail.
+// describeHistoryTask reads one task of the printer's own history.
 export function describeHistoryTask(task) {
-  if (task === null || typeof task !== "object") return { name: String(task), detail: "" };
-  const nameField = historyNameFields.find((field) => typeof task[field] === "string" && task[field] !== "");
-  const details = [];
-  for (const [field, value] of Object.entries(task)) {
-    if (field === nameField || value === null || typeof value === "object" || value === "") continue;
-    if (details.length < historyDetailMaximum) details.push(`${field.replaceAll("_", " ")} ${value}`);
-  }
-  return { name: nameField ? task[nameField] : "Task", detail: details.join(" · ") };
+  const outcome = outcomes[task?.outcome ?? ""] ?? { title: "Ended", tone: "neutral" };
+  const began = new Date(task?.began_at);
+  const ended = new Date(task?.ended_at);
+  const details = [outcome.title, formatDay(task?.began_at)];
+  if (ended > began) details.push(formatDuration((ended - began) / 1000));
+  if (task?.total_layers > 0) details.push(`layer ${task.printed_layers} of ${task.total_layers}`);
+  if (task?.error_reason) details.push(`error ${task.error_reason}`);
+  return { name: task?.filename || "Unnamed task", tone: outcome.tone, detail: details.filter(Boolean).join(" · ") };
 }
 
 // problemDetail is the reason a failed call gives: the detail of its problem

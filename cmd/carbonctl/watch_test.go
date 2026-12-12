@@ -116,20 +116,6 @@ func TestPlainLine(t *testing.T) {
 	}
 }
 
-func TestReadServerSentEvents(t *testing.T) {
-	stream := ": the printer is quiet\n\nevent: status\ndata: {\"phase\":\n data: \"idle\"}\n\nid: 7\nevent: record\ndata: {}\n\nevent: unfinished\ndata: lost"
-	var events []serverSentEvent
-	if err := readServerSentEvents(strings.NewReader(stream), func(event serverSentEvent) error {
-		events = append(events, event)
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if len(events) != 2 || events[0] != (serverSentEvent{Name: "status", Data: "{\"phase\":"}) || events[1] != (serverSentEvent{Name: "record", ID: "7", Data: "{}"}) {
-		t.Errorf("got %+v", events)
-	}
-}
-
 type lockedBuffer struct {
 	mutex sync.Mutex
 	text  strings.Builder

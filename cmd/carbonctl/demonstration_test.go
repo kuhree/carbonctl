@@ -41,7 +41,7 @@ func TestDemonstration(t *testing.T) {
 	defer stop()
 	stopped := make(chan error, 1)
 	go func() {
-		stopped <- serveOn(ctx, listener, serveConfig{websocketURL: host.URL(), stateDirectory: t.TempDir()})
+		stopped <- serveOn(ctx, listener, serveConfig{websocketURL: host.URL(), uploadURL: "http://" + host.Address(), stateDirectory: t.TempDir()})
 	}()
 
 	server := "http://" + listener.Addr().String()
@@ -57,7 +57,7 @@ func TestDemonstration(t *testing.T) {
 			return
 		case <-ticker.C:
 			if !started {
-				started = run(ctx, []string{"send-command", "--command", "128", "--parameters", `{"Filename":"` + demonstrationFilename + `"}`, "--server", server}, io.Discard, io.Discard) == nil
+				started = run(ctx, []string{"start", "--filename", demonstrationFilename, "--server", server}, io.Discard, io.Discard) == nil
 				continue
 			}
 			host.Tick()

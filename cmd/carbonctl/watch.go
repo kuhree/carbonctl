@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -25,55 +23,12 @@ const (
 	// stream again after losing it.
 	watchReconnectDelay = 2 * time.Second
 	// watchRecordsKept is how many records watch holds to show the last few.
-	watchRecordsKept = 100
-	// streamLineMaximumBytes is the longest line of the event stream watch
-	// reads.
-	streamLineMaximumBytes = 1 << 20
-	problemMaximumBytes    = 1 << 20
+	watchRecordsKept    = 100
+	problemMaximumBytes = 1 << 20
 )
 
-// serverSentEvent is one event of a text/event-stream response.
-type serverSentEvent struct {
-	Name string
-	ID   string
-	Data string
-}
-
-// readServerSentEvents hands each event of the stream to handle until the
-// stream ends or handle fails.
-func readServerSentEvents(stream io.Reader, handle func(serverSentEvent) error) error {
-	lines := bufio.NewScanner(stream)
-	lines.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), streamLineMaximumBytes)
-	var event serverSentEvent
-	var data []string
-	for lines.Scan() {
-		line := lines.Text()
-		if line == "" {
-			if len(data) > 0 {
-				event.Data = strings.Join(data, "\n")
-				if err := handle(event); err != nil {
-					return err
-				}
-			}
-			event, data = serverSentEvent{}, nil
-			continue
-		}
-		field, value, _ := strings.Cut(line, ":")
-		value = strings.TrimPrefix(value, " ")
-		switch field {
-		case "event":
-			event.Name = value
-		case "id":
-			event.ID = value
-		case "data":
-			data = append(data, value)
-		}
-	}
-	return lines.Err()
-}
-
 // applyEvent folds one event of the stream into the view.
-func applyEvent(view watchView, event serverSentEvent) (watchView, error) {
+func applyEvent(view watchView, event client.StreamEvent) (watchView, error) {
 	switch event.Name {
 	case "status":
 		var status api.Status
@@ -180,16 +135,20 @@ func (watcher *watcher) follow(ctx context.Context) error {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, problemMaximumBytes))
 		return errors.New(client.Result{StatusCode: response.StatusCode, MediaType: "application/problem+json", Body: body}.Problem())
 	}
-	err = readServerSentEvents(response.Body, func(event serverSentEvent) error {
-		view, err := applyEvent(watcher.view, event)
-		if err != nil {
-			return err
+	var applyErr error
+	err = client.ReadStream(response.Body, func(event client.StreamEvent) bool {
+		var view watchView
+		if view, applyErr = applyEvent(watcher.view, event); applyErr != nil {
+			return false
 		}
 		view.Problem = ""
 		watcher.view = view
 		watcher.draw()
-		return nil
+		return true
 	})
+	if applyErr != nil {
+		return applyErr
+	}
 	if err == nil {
 		err = errors.New("the server closed the stream")
 	}
@@ -200,10 +159,7 @@ func (watcher *watcher) follow(ctx context.Context) error {
 // redraws on every event, reconnecting until it is interrupted. On an output
 // that is not a terminal it prints one line for each change.
 func watch(ctx context.Context, words []string, output, journal io.Writer) error {
-	server := os.Getenv(serverEnvironment)
-	if server == "" {
-		server = defaultServer
-	}
+	server := serverFromEnvironment()
 	flags := flag.NewFlagSet("carbonctl watch", flag.ContinueOnError)
 	flags.SetOutput(journal)
 	flags.StringVar(&server, "server", server, "the carbonctl server")

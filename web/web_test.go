@@ -11,21 +11,9 @@ import (
 	"git.kuhree.com/kuhree.com/carbonctl/client"
 )
 
-// plannedOperations is the operations the page is written against that the
-// API does not list yet, each with its method and path. The page offers one
-// only once /openapi.json lists it.
-var plannedOperations = map[string]string{
-	"start":                "POST /print/start",
-	"list_files":           "GET /files",
-	"upload_file":          "PUT /files/{name}",
-	"delete_files":         "POST /files/delete",
-	"get_history":          "GET /history",
-	"get_snapshot":         "GET /camera/snapshot",
-	"stream_camera":        "GET /camera/stream",
-	"set_machine_settings": "POST /machine/settings",
-	"move_axis":            "POST /machine/move",
-	"home_axes":            "POST /machine/home",
-}
+// pageOperationsMinimum is the fewest operations the page's table can hold
+// and still be read right by this test.
+const pageOperationsMinimum = 10
 
 func get(t *testing.T, path string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -109,26 +97,23 @@ func pageOperations(t *testing.T) map[string]string {
 	return operations
 }
 
-func TestEveryOperationThePageNamesIsInTheAPIOrPlanned(t *testing.T) {
+func TestEveryOperationThePageNamesIsInTheAPI(t *testing.T) {
 	listed, err := client.Operations(api.Document)
 	if err != nil {
 		t.Fatal(err)
 	}
 	known := map[string]string{}
-	for identity, call := range plannedOperations {
-		known[identity] = call
-	}
 	for _, operation := range listed {
 		known[operation.ID] = operation.Method + " " + operation.Path
 	}
 	table := pageOperations(t)
-	if len(table) < len(plannedOperations) {
+	if len(table) < pageOperationsMinimum {
 		t.Fatalf("the table reads as %v", table)
 	}
 	for identity, call := range table {
 		want, isKnown := known[identity]
 		if !isKnown {
-			t.Errorf("the page names %s, which is neither in api/openapi.json nor planned", identity)
+			t.Errorf("the page names %s, which is not in api/openapi.json", identity)
 			continue
 		}
 		if wantPrefix, _, _ := strings.Cut(want, "{"); call != wantPrefix {
@@ -144,7 +129,7 @@ func TestEveryOperationThePageNamesIsInTheAPIOrPlanned(t *testing.T) {
 			named[identity] = true
 		}
 	}
-	if len(named) < len(plannedOperations) {
+	if len(named) < pageOperationsMinimum {
 		t.Fatalf("the page's script and markup read as naming only %v", named)
 	}
 	for identity := range named {
