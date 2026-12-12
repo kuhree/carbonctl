@@ -44,6 +44,17 @@ type received struct {
 	disconnects int
 }
 
+func (received *received) hasAttributes() bool {
+	received.mutex.Lock()
+	defer received.mutex.Unlock()
+	for _, message := range received.messages {
+		if _, ok := message.(sdcp.AttributesReport); ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (received *received) statuses() []sdcp.Status {
 	received.mutex.Lock()
 	defer received.mutex.Unlock()
@@ -155,8 +166,21 @@ func TestAReplyWithAStrayByteStillMatches(t *testing.T) {
 	}
 }
 
+// settle waits until the session's own first reads are answered, so a test
+// that counts pending requests or stops the printer's replies starts from
+// none of the session's own.
+func (fixture *fixture) settle(t *testing.T) {
+	t.Helper()
+	eventually(t, "the first reads finish", func() bool {
+		fixture.session.mutex.Lock()
+		defer fixture.session.mutex.Unlock()
+		return len(fixture.received.statuses()) >= 1 && fixture.received.hasAttributes() && len(fixture.session.pending) == 0
+	})
+}
+
 func TestNoReplyTimesOutAndLeavesNothingPending(t *testing.T) {
 	fixture := start(t, simulation.New(nil))
+	fixture.settle(t)
 	fixture.host.With(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
 	_, err := fixture.session.Request(context.Background(), sdcp.CommandListFiles, nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
@@ -171,7 +195,7 @@ func TestNoReplyTimesOutAndLeavesNothingPending(t *testing.T) {
 
 func TestTooManyPendingRequestsAreRefusedAtOnce(t *testing.T) {
 	fixture := start(t, simulation.New(nil))
-	eventually(t, "the first reads finish", func() bool { return len(fixture.received.statuses()) >= 1 })
+	fixture.settle(t)
 	fixture.host.With(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
 	var waiting sync.WaitGroup
 	for range testLimits.PendingMaximum {
@@ -190,11 +214,7 @@ func TestTooManyPendingRequestsAreRefusedAtOnce(t *testing.T) {
 
 func TestADroppedConnectionFailsItsRequestsAndComesBack(t *testing.T) {
 	fixture := start(t, simulation.New(map[string]int{"part.gcode": 3}))
-	eventually(t, "the first reads finish", func() bool {
-		fixture.session.mutex.Lock()
-		defer fixture.session.mutex.Unlock()
-		return len(fixture.received.statuses()) >= 1 && len(fixture.session.pending) == 0
-	})
+	fixture.settle(t)
 	fixture.host.With(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
 	failed := make(chan error, 1)
 	go func() {
