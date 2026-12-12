@@ -50,16 +50,17 @@ type Status struct {
 }
 
 type PrintInfo struct {
-	Status         PrintStatus `json:"Status"`
-	TaskID         string      `json:"TaskId"`
-	Filename       string      `json:"Filename"`
-	CurrentLayer   int         `json:"CurrentLayer"`
-	TotalLayers    int         `json:"TotalLayer"`
-	ElapsedSeconds int         `json:"CurrentTicks"`
-	TotalSeconds   int         `json:"TotalTicks"`
-	Progress       float64     `json:"Progress"`
-	SpeedPercent   int         `json:"PrintSpeedPct"`
-	ErrorNumber    int         `json:"ErrorNumber"`
+	Status       PrintStatus `json:"Status"`
+	TaskID       string      `json:"TaskId"`
+	Filename     string      `json:"Filename"`
+	CurrentLayer int         `json:"CurrentLayer"`
+	TotalLayers  int         `json:"TotalLayer"`
+	// ElapsedSeconds has a fraction while a print runs (seen 2026-12-12).
+	ElapsedSeconds float64 `json:"CurrentTicks"`
+	TotalSeconds   float64 `json:"TotalTicks"`
+	Progress       float64 `json:"Progress"`
+	SpeedPercent   int     `json:"PrintSpeedPct"`
+	ErrorNumber    int     `json:"ErrorNumber"`
 }
 
 type FanSpeeds struct {

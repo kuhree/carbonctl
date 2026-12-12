@@ -58,6 +58,13 @@ func (printer *Printer) Handle(frame []byte) [][]byte {
 		_ = json.Unmarshal(request.Parameters.(json.RawMessage), &parameters)
 		response.Acknowledgement = printer.Send(request.Command, strings.TrimPrefix(parameters.Filename, "/local/"))
 		pushed = append(pushed, printer.StatusFrame())
+	default:
+		var pushes bool
+		raw, _ := request.Parameters.(json.RawMessage)
+		fields, response.Acknowledgement, pushes = printer.surface(request.Command, raw)
+		if pushes {
+			pushed = append(pushed, printer.StatusFrame())
+		}
 	}
 	return append([][]byte{must(sdcp.EncodeResponse(response, fields))}, pushed...)
 }

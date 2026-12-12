@@ -425,3 +425,49 @@ func FuzzObserve(f *testing.F) {
 		}
 	})
 }
+
+func TestAStartIsRetriedOnlyForFileNotFoundAndOnlyOnce(t *testing.T) {
+	cases := []struct {
+		acknowledgement sdcp.Acknowledgement
+		attempt         int
+		want            bool
+	}{{2, 1, true}, {2, 2, false}, {1, 1, false}, {3, 1, false}, {0, 1, false}}
+	for _, test := range cases {
+		if got := ShouldRetryStart(test.acknowledgement, test.attempt); got != test.want {
+			t.Errorf("acknowledgement %d on attempt %d: retry is %v", test.acknowledgement, test.attempt, got)
+		}
+	}
+}
+
+func TestAStartHasWorkedOnlyWhenTheJobIsSeenAtWork(t *testing.T) {
+	state := func(phase Phase, printStatus sdcp.PrintStatus, nozzleTarget float64) State {
+		state := State{Connected: true, Phase: phase}
+		state.Status.Print.Status, state.Status.NozzleTarget = printStatus, nozzleTarget
+		return state
+	}
+	idle := state(PhaseIdle, sdcp.PrintIdle, 0)
+	disconnected := state(PhasePrinting, sdcp.PrintPrinting, 0)
+	disconnected.Connected = false
+	cases := []struct {
+		name        string
+		before, now State
+		want        bool
+	}{
+		{"the job is checking its file", idle, state(PhasePreparing, sdcp.PrintFileChecking, 0), true},
+		{"the job has heated and has no task yet, as on 2026-12-12", idle, state(PhasePreparing, sdcp.PrintPreheated, 140), true},
+		{"the job is printing", idle, state(PhasePrinting, sdcp.PrintPrinting, 210), true},
+		{"the job is loading filament", idle, state(PhaseFeeding, sdcp.PrintFeeding, 0), true},
+		{"the machine reads printing with no job status and no heat, as on 2026-12-09", idle, state(PhasePreparing, sdcp.PrintIdle, 0), false},
+		{"the machine reads printing and a heater came on", idle, state(PhasePreparing, sdcp.PrintIdle, 140), true},
+		{"a heater that was on before the start proves nothing", state(PhaseIdle, sdcp.PrintIdle, 140), state(PhasePreparing, sdcp.PrintIdle, 140), false},
+		{"the printer is still idle", idle, idle, false},
+		{"the last print's end is still shown", state(PhaseComplete, sdcp.PrintComplete, 0), state(PhaseComplete, sdcp.PrintComplete, 0), false},
+		{"the start failed", idle, state(PhaseFailed, sdcp.PrintError, 0), false},
+		{"a state that is no longer current", idle, disconnected, false},
+	}
+	for _, test := range cases {
+		if got := HasStarted(test.before, test.now); got != test.want {
+			t.Errorf("%s: started is %v", test.name, got)
+		}
+	}
+}

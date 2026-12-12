@@ -47,6 +47,69 @@
         ],
         "type": "object"
       },
+      "DataOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "As the printer sent it."
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "DeleteFilesInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "The files' paths, as list_files gives them.",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "type": "object"
+      },
+      "DeleteHistoryInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "task_ids"
+        ],
+        "type": "object"
+      },
+      "DetailsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "details": {
+            "description": "As the printer sent it."
+          }
+        },
+        "required": [
+          "details"
+        ],
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -186,6 +249,79 @@
         ],
         "type": "object"
       },
+      "File": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "is_folder": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total_layers": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "is_folder",
+          "size_bytes",
+          "created_at",
+          "total_layers"
+        ],
+        "type": "object"
+      },
+      "HistoryOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "type": "object"
+      },
+      "HomeAxesInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "axes": {
+            "description": "The axes to home.",
+            "enum": [
+              "X",
+              "Y",
+              "Z",
+              "XY",
+              "XYZ"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "axes"
+        ],
+        "type": "object"
+      },
       "Job": {
         "additionalProperties": false,
         "properties": {
@@ -247,6 +383,47 @@
         ],
         "type": "object"
       },
+      "ListFilesOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/File"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "type": "object"
+      },
+      "MoveAxisInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "axis": {
+            "enum": [
+              "X",
+              "Y",
+              "Z"
+            ],
+            "type": "string"
+          },
+          "distance_millimetres": {
+            "description": "How far to move; negative is toward the axis's origin.",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "axis",
+          "distance_millimetres"
+        ],
+        "type": "object"
+      },
       "Position": {
         "additionalProperties": false,
         "properties": {
@@ -267,6 +444,23 @@
           "x",
           "y",
           "z"
+        ],
+        "type": "object"
+      },
+      "PowerLossInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "Resume the print the power loss interrupted, or drop it.",
+            "enum": [
+              "resume",
+              "cancel"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
         ],
         "type": "object"
       },
@@ -365,6 +559,170 @@
         "required": [
           "sequence",
           "event"
+        ],
+        "type": "object"
+      },
+      "RenameFileInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The file's path now.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "to": {
+            "description": "The path it gets.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "Result": {
+        "additionalProperties": false,
+        "properties": {
+          "md5": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "size_bytes",
+          "md5"
+        ],
+        "type": "object"
+      },
+      "SettingsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "auxiliary_fan_percent": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "bed_target_celsius": {
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "chamber_fan_percent": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "is_light_on": {
+            "type": "boolean"
+          },
+          "model_fan_percent": {
+            "format": "int64",
+            "maximum": 100,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "nozzle_target_celsius": {
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "speed_percent": {
+            "description": "The print speed, as a percentage of the sliced speed.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SlotInput": {
+        "additionalProperties": false,
+        "properties": {
+          "color_index": {
+            "description": "The colour's place in the file, from 0.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tray_id": {
+            "description": "The feeder's tray, as get_materials numbers them.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "color_index",
+          "tray_id"
+        ],
+        "type": "object"
+      },
+      "StartInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "filename": {
+            "description": "The file's name on the printer, as list_files gives it.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "is_bed_leveling_on": {
+            "description": "Level the bed before the print.",
+            "type": "boolean"
+          },
+          "is_time_lapse_on": {
+            "description": "Record a time-lapse video.",
+            "type": "boolean"
+          },
+          "plate_type": {
+            "description": "The printer's code for the build plate (PrintPlatformType); 0 unless the print needs another.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slots": {
+            "description": "Which tray of the feeder prints each colour of the file. Leave out to print with the loaded filament.",
+            "items": {
+              "$ref": "#/components/schemas/SlotInput"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "filename"
+        ],
+        "type": "object"
+      },
+      "StartOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The job, once the printer has named it. A start can be at work for a minute before it has one."
+          },
+          "phase": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase"
         ],
         "type": "object"
       },
@@ -477,6 +835,64 @@
         ],
         "type": "object"
       },
+      "Task": {
+        "additionalProperties": false,
+        "properties": {
+          "began_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error_reason": {
+            "description": "The printer's code for why the print failed, 0 when it has none.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "file_path": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "has_time_lapse": {
+            "type": "boolean"
+          },
+          "outcome": {
+            "description": "complete, failed, stopped or other: the words a job's outcome uses.",
+            "type": "string"
+          },
+          "printed_layers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "time_lapse_path": {
+            "type": "string"
+          },
+          "total_layers": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "filename",
+          "file_path",
+          "outcome",
+          "began_at",
+          "ended_at",
+          "printed_layers",
+          "total_layers",
+          "error_reason",
+          "has_time_lapse"
+        ],
+        "type": "object"
+      },
       "Temperature": {
         "additionalProperties": false,
         "properties": {
@@ -524,6 +940,81 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/camera/snapshot": {
+      "get": {
+        "description": "A JPEG of the chamber as it is now.",
+        "operationId": "get_snapshot",
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The picture.",
+            "headers": {
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Take one picture with the printer's camera",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
+    "/camera/stream": {
+      "get": {
+        "description": "The camera's video as the printer sends it, for an image element or a video player. The printer allows a few viewers at once.",
+        "operationId": "stream_camera",
+        "responses": {
+          "200": {
+            "content": {
+              "multipart/x-mixed-replace": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The video, until the client leaves."
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Watch the printer's camera (MJPEG)",
+        "tags": [
+          "camera"
+        ]
+      }
+    },
     "/commands/{command}": {
       "post": {
         "description": "The whole protocol, for what no other operation covers. The answer is the printer's own, refusals included. Only a command that would wreck a running print (moving or homing an axis, starting another print) is refused before it is sent.",
@@ -787,6 +1278,322 @@
         ]
       }
     },
+    "/files": {
+      "get": {
+        "operationId": "list_files",
+        "parameters": [
+          {
+            "description": "The directory on the printer; /local is its own storage.",
+            "explode": false,
+            "in": "query",
+            "name": "directory",
+            "schema": {
+              "default": "/local",
+              "description": "The directory on the printer; /local is its own storage.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListFilesOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the files on the printer",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/files/delete": {
+      "post": {
+        "operationId": "delete_files",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteFilesInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete files from the printer",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/files/details": {
+      "get": {
+        "description": "The slicer's figures the printer read from the file: layers, time, filament, the colours it needs.",
+        "operationId": "get_file",
+        "parameters": [
+          {
+            "description": "The file's path, as list_files gives it.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The file's path, as list_files gives it.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read what the printer knows of one file",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/files/rename": {
+      "post": {
+        "operationId": "rename_file",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameFileInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Rename a file on the printer",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/files/{name}": {
+      "put": {
+        "description": "The request's body is the file. When this answers, the file is on the printer and can be started.",
+        "operationId": "upload_file",
+        "parameters": [
+          {
+            "description": "The name the file gets on the printer, such as part.gcode.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The name the file gets on the printer, such as part.gcode.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send a file to the printer",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/history": {
+      "get": {
+        "description": "What the printer remembers of its prints, whoever started them. list_jobs is what carbonctl itself watched.",
+        "operationId": "get_history",
+        "parameters": [
+          {
+            "description": "At most this many tasks, newest first.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "description": "At most this many tasks, newest first.",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the printer's own print history",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/history/delete": {
+      "post": {
+        "operationId": "delete_history",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteHistoryInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete tasks from the printer's history",
+        "tags": [
+          "history"
+        ]
+      }
+    },
     "/jobs": {
       "get": {
         "description": "Each print carbonctl watched, as it last stood, oldest first. The printer's own history is a separate list.",
@@ -816,6 +1623,206 @@
         "summary": "List the jobs carbonctl recorded",
         "tags": [
           "reading"
+        ]
+      }
+    },
+    "/machine/home": {
+      "post": {
+        "description": "Refused while a job is underway.",
+        "operationId": "home_axes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeAxesInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Home axes",
+        "tags": [
+          "machine"
+        ]
+      }
+    },
+    "/machine/move": {
+      "post": {
+        "description": "Refused while a job is underway: a move then would ruin the print.",
+        "operationId": "move_axis",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveAxisInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Move one axis",
+        "tags": [
+          "machine"
+        ]
+      }
+    },
+    "/machine/power-loss": {
+      "post": {
+        "description": "After a power loss the printer waits for this answer before it does anything else.",
+        "operationId": "answer_power_loss",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PowerLossInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Resume or drop the print a power loss interrupted",
+        "tags": [
+          "machine"
+        ]
+      }
+    },
+    "/machine/settings": {
+      "post": {
+        "description": "Changes what is given and leaves the rest. Works during a print.",
+        "operationId": "set_machine_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set temperature targets, fan speeds, the light or the print speed",
+        "tags": [
+          "machine"
+        ]
+      }
+    },
+    "/materials": {
+      "get": {
+        "description": "Each tray's filament type, colour and temperatures, and which tray is active.",
+        "operationId": "get_materials",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the filament in the feeder's trays",
+        "tags": [
+          "machine"
         ]
       }
     },
@@ -883,6 +1890,79 @@
         ]
       }
     },
+    "/print/skip-preheating": {
+      "post": {
+        "operationId": "skip_preheating",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Skip the wait for the chamber to preheat",
+        "tags": [
+          "print"
+        ]
+      }
+    },
+    "/print/start": {
+      "post": {
+        "description": "Answers once the printer shows the start at work (checking the file, homing, leveling, heating or printing), which can take a minute: the printer's acceptance alone is not a started print. A start the printer refuses as \"file not found\" is sent once more, as the printer needs after a finished print. A gateway timeout means the printer accepted the start and showed nothing at work: read the status before starting again. Refused while another job is underway.",
+        "operationId": "start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start a print of a file on the printer",
+        "tags": [
+          "print"
+        ]
+      }
+    },
     "/print/stop": {
       "post": {
         "description": "The job ends as stopped and cannot be resumed.",
@@ -910,6 +1990,37 @@
           }
         },
         "summary": "Stop the print for good",
+        "tags": [
+          "print"
+        ]
+      }
+    },
+    "/print/stop-feeding": {
+      "post": {
+        "operationId": "stop_feeding",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop the filament the feeder is loading or unloading",
         "tags": [
           "print"
         ]

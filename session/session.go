@@ -172,12 +172,14 @@ func (session *Session) send(command sdcp.Command, parameters any, requestID str
 		Command: command, Parameters: parameters, MessageID: session.config.NewID(),
 		RequestID: requestID, MainboardID: mainboardID, SentAt: session.config.Now(),
 	}.Encode()
-	if err == nil {
-		err = session.write(connection, frame)
-	}
 	if err != nil {
 		session.forget(requestID)
 		return nil, err
+	}
+	// A write that fails is the connection going away under the request.
+	if err := session.write(connection, frame); err != nil {
+		session.forget(requestID)
+		return nil, fmt.Errorf("%w: %w", ErrDisconnected, err)
 	}
 	return reply, nil
 }

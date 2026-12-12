@@ -28,6 +28,9 @@ type Config struct {
 	Now           func() time.Time
 	Logger        *slog.Logger
 	MeterProvider metric.MeterProvider
+	// StartConfirmationTimeout is printer.StartConfirmationTimeout unless a
+	// test sets a shorter one.
+	StartConfirmationTimeout time.Duration
 }
 
 type Service struct {
@@ -66,6 +69,9 @@ func New(ctx context.Context, config Config) (*Service, error) {
 	}
 	if config.Logger == nil {
 		config.Logger = slog.Default()
+	}
+	if config.StartConfirmationTimeout == 0 {
+		config.StartConfirmationTimeout = printer.StartConfirmationTimeout
 	}
 	records, err := config.Store.Records(ctx, store.Query{Newest: true})
 	if err != nil {

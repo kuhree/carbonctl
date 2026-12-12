@@ -119,6 +119,16 @@ func Expected(from, to Phase) bool {
 	return false
 }
 
+// Underway says the phase is one of a job that has not ended.
+func (phase Phase) Underway() bool {
+	for _, underway := range jobUnderway {
+		if phase == underway {
+			return true
+		}
+	}
+	return phase == PhaseStopping
+}
+
 // Ended says the phase is one a job does not leave: its print is over.
 func (phase Phase) Ended() bool {
 	return phase == PhaseStopped || phase == PhaseComplete || phase == PhaseFailed

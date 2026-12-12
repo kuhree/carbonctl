@@ -10,6 +10,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"git.kuhree.com/kuhree.com/carbonctl/service"
 	"git.kuhree.com/kuhree.com/carbonctl/session"
 	"git.kuhree.com/kuhree.com/carbonctl/store"
+	"git.kuhree.com/kuhree.com/carbonctl/upload"
 )
 
 // Version is the API's version, as the OpenAPI document states it.
@@ -40,11 +42,25 @@ type Source interface {
 	Records(ctx context.Context, query store.Query) ([]store.Record, error)
 	Jobs(ctx context.Context) ([]printer.Job, error)
 	Subscribe() (<-chan service.Update, func())
+	StartPrint(ctx context.Context, parameters sdcp.StartPrint) (printer.State, error)
+}
+
+// Camera is the printer's camera.
+type Camera interface {
+	Snapshot(ctx context.Context) ([]byte, error)
+	Open(ctx context.Context) (stream io.ReadCloser, contentType string, err error)
+}
+
+// Uploader sends a file to the printer.
+type Uploader interface {
+	Upload(ctx context.Context, name string, content io.Reader) (upload.Result, error)
 }
 
 type Config struct {
-	Source Source
-	Now    func() time.Time
+	Source   Source
+	Camera   Camera
+	Uploader Uploader
+	Now      func() time.Time
 }
 
 type API struct {
@@ -66,6 +82,10 @@ func New(config Config) *API {
 	api.registerReading()
 	api.registerStream()
 	api.registerPrint()
+	api.registerFiles()
+	api.registerHistory()
+	api.registerMachine()
+	api.registerCamera()
 	api.registerCommands()
 	return api
 }
@@ -92,33 +112,55 @@ func (api *API) Describe() ([]byte, error) {
 // error that says whose fault it was.
 func (api *API) send(ctx context.Context, command sdcp.Command, parameters any) (sdcp.Response, error) {
 	response, err := api.config.Source.Send(ctx, command, parameters)
-	var refusal printer.Refusal
+	return response, problem(err, "the printer did not answer "+command.Name()+" in time")
+}
+
+// problem is the HTTP error for what went wrong between the API and the
+// printer, nil for nil.
+func problem(err error, onTimeout string) error {
+	var guarded printer.Refusal
+	var startRefused service.StartRefused
+	var uploadRefused upload.Refused
 	switch {
 	case err == nil:
-		return response, nil
-	case errors.As(err, &refusal):
-		return response, huma.Error409Conflict(refusal.Error())
+		return nil
+	case errors.As(err, &guarded):
+		return huma.Error409Conflict(guarded.Error())
+	case errors.As(err, &startRefused):
+		return huma.Error409Conflict(startRefused.Error())
+	case errors.As(err, &uploadRefused):
+		return huma.Error409Conflict(uploadRefused.Error())
+	case errors.Is(err, upload.ErrTooLarge):
+		return huma.Error413RequestEntityTooLarge(err.Error())
 	case errors.Is(err, session.ErrNotConnected), errors.Is(err, session.ErrDisconnected), errors.Is(err, session.ErrTooManyPending):
-		return response, huma.Error503ServiceUnavailable(err.Error())
+		return huma.Error503ServiceUnavailable(err.Error())
+	case errors.Is(err, service.ErrStartNotConfirmed):
+		return huma.Error504GatewayTimeout(err.Error())
 	case errors.Is(err, context.DeadlineExceeded):
-		return response, huma.Error504GatewayTimeout("the printer did not answer " + command.Name() + " in time")
+		return huma.Error504GatewayTimeout(onTimeout)
 	default:
-		return response, huma.Error502BadGateway(err.Error())
+		return huma.Error502BadGateway(err.Error())
 	}
+}
+
+// ask is send for a command whose answer is only of use when the printer
+// accepted it.
+func (api *API) ask(ctx context.Context, command sdcp.Command, parameters any) (sdcp.Response, error) {
+	response, err := api.send(ctx, command, parameters)
+	if err != nil {
+		return response, err
+	}
+	if response.Acknowledgement != sdcp.Accepted {
+		return response, huma.Error409Conflict("the printer refused " + command.Name() + ": " + sdcp.Refusal(command, response.Acknowledgement))
+	}
+	return response, nil
 }
 
 // sendAccepted is send for an operation that is only done when the printer
 // accepts the command: a refusal by the printer is a conflict.
 func (api *API) sendAccepted(ctx context.Context, command sdcp.Command, parameters any) (CommandResult, error) {
-	response, err := api.send(ctx, command, parameters)
-	if err != nil {
-		return CommandResult{}, err
-	}
-	result := resultOf(response)
-	if !result.IsAccepted {
-		return result, huma.Error409Conflict("the printer refused " + command.Name() + ": " + result.Refusal)
-	}
-	return result, nil
+	response, err := api.ask(ctx, command, parameters)
+	return resultOf(response), err
 }
 
 type commandOutput struct {

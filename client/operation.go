@@ -14,7 +14,8 @@ import (
 
 const (
 	mediaTypeJSON   = "application/json"
-	mediaTypeStream = "text/event-stream"
+	mediaTypeEvents = "text/event-stream"
+	mediaTypeVideo  = "multipart/x-mixed-replace"
 )
 
 // Operation is one operation of the API, as the document describes it.
@@ -27,7 +28,7 @@ type Operation struct {
 	Parameters  []Parameter
 	// Body is the request body, nil when the operation takes none.
 	Body *Body
-	// IsStream says the answer is a stream of server-sent events.
+	// IsStream says the answer does not end: server-sent events or video.
 	IsStream bool
 }
 
@@ -118,8 +119,10 @@ func Operations(openAPI []byte) ([]Operation, error) {
 				}
 			}
 			for _, response := range described.Responses {
-				if _, streams := response.Content[mediaTypeStream]; streams {
-					operation.IsStream = true
+				for _, mediaType := range []string{mediaTypeEvents, mediaTypeVideo} {
+					if _, streams := response.Content[mediaType]; streams {
+						operation.IsStream = true
+					}
 				}
 			}
 			operations = append(operations, operation)

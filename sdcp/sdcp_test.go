@@ -237,3 +237,57 @@ func TestEveryCommandHasAName(t *testing.T) {
 		t.Fatal("999 is named")
 	}
 }
+
+func TestParametersEncodeAsThePrintersOwnPageSendsThem(t *testing.T) {
+	nozzle, speed := 215.0, 130
+	cases := []struct {
+		parameters any
+		want       string
+	}{
+		{StartPrint{Path: LocalPath("part.gcode"), BedLeveling: true}, `{"Filename":"/local/part.gcode","StartLayer":0,"Calibration_switch":1,"PrintPlatformType":0,"Tlp_Switch":0}`},
+		{StartPrint{Path: "/local/a.gcode", Slots: []Slot{{ColorIndex: 1, TrayID: 2}}}, `{"Filename":"/local/a.gcode","StartLayer":0,"Calibration_switch":0,"PrintPlatformType":0,"Tlp_Switch":0,"slot_map":[{"t":1,"canvas_id":0,"tray_id":2}]}`},
+		{InDirectory{Path: LocalDirectory}, `{"Url":"/local"}`},
+		{DeleteFiles{Paths: []string{"/local/a.gcode"}}, `{"FileList":["/local/a.gcode"]}`},
+		{RenameFile{From: "/local/a.gcode", To: "/local/b.gcode"}, `{"SrcPath":"/local/a.gcode","TargetPath":"/local/b.gcode"}`},
+		{TaskIDs{IDs: []string{"t1"}}, `{"Id":["t1"]}`},
+		{VideoStream{Enable: true}, `{"Enable":1}`},
+		{MoveAxis{Axis: "X", Step: -10}, `{"Axis":"X","Step":-10}`},
+		{HomeAxis{Axes: "XYZ"}, `{"Axis":"XYZ"}`},
+		{SetStatus{NozzleTarget: &nozzle}, `{"TempTargetNozzle":215}`},
+		{SetStatus{SpeedPercent: &speed, Fans: &FanSpeeds{Model: 80}}, `{"TargetFanSpeed":{"ModelFan":80,"AuxiliaryFan":0,"BoxFan":0},"PrintSpeedPct":130}`},
+		{SetStatus{Light: &Light{On: true}}, `{"LightStatus":{"SecondLight":1,"RgbLight":[0,0,0]}}`},
+		{PowerLossAction{Resume: true}, `{"action":1}`},
+	}
+	for _, test := range cases {
+		encoded, err := json.Marshal(test.parameters)
+		if err != nil || string(encoded) != test.want {
+			t.Errorf("%T: got %s %v, want %s", test.parameters, encoded, err, test.want)
+		}
+	}
+	for name, want := range map[string]string{"part.gcode": "/local/part.gcode", "/local/part.gcode": "/local/part.gcode", " a/b/c.gcode ": "/local/c.gcode"} {
+		if got := LocalPath(name); got != want {
+			t.Errorf("LocalPath(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// Read from the printer on 2026-12-12: a finished task with no video.
+const recordedHistoryTask = `{"AlreadyPrintLayer":0,"BeginTime":1796835389,"EndTime":1797107206,"ErrorStatusReason":0,"MD5":"afd27d8979d58e8f9f4342ab600db83b","SliceInformation":{"layer_height":0,"model_size_x":0,"model_size_y":0,"model_size_z":0,"print_time":0,"total_layer_numbers":65},"TaskId":"6c453c37-0854-43cd-9c9e-d561cf42d9d9","TaskName":"/local/airpods-dock-usbc-test-pla.gcode","TaskStatus":3,"TimeLapseVideoStatus":4,"TimeLapseVideoUrl":"/local/airpods-dock-usbc-test-pla.gcode"}`
+
+func TestARecordedHistoryTaskDecodes(t *testing.T) {
+	var task Task
+	if err := json.Unmarshal([]byte(recordedHistoryTask), &task); err != nil {
+		t.Fatal(err)
+	}
+	if task.TimeLapseStatus == TimeLapseRecorded || task.TimeLapseStatus != 4 {
+		t.Fatalf("the time-lapse status is %d", task.TimeLapseStatus)
+	}
+}
+
+func TestAStatusReadDuringAPrintDecodes(t *testing.T) {
+	report := decodeAs[StatusReport](t, "status_printing.json")
+	print := report.Status.Print
+	if print.Status != PrintPrinting || print.CurrentLayer != 14 || print.TotalLayers != 227 || print.ElapsedSeconds < 129 || print.ElapsedSeconds > 130 || print.TotalSeconds != 1457 {
+		t.Fatalf("got %+v", print)
+	}
+}
