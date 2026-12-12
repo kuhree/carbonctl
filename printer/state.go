@@ -20,14 +20,14 @@ const (
 
 // Job is one print, from the first status that names its task to its end.
 type Job struct {
-	TaskID       string
-	Filename     string
-	StartedAt    time.Time
-	EndedAt      time.Time
-	Outcome      Outcome
-	CurrentLayer int
-	TotalLayers  int
-	Progress     float64
+	TaskID       string    `json:"task_id"`
+	Filename     string    `json:"filename"`
+	StartedAt    time.Time `json:"started_at"`
+	EndedAt      time.Time `json:"ended_at,omitzero"`
+	Outcome      Outcome   `json:"outcome,omitempty"`
+	CurrentLayer int       `json:"current_layer"`
+	TotalLayers  int       `json:"total_layers"`
+	Progress     float64   `json:"progress_percent"`
 }
 
 func (job Job) Exists() bool { return job.TaskID != "" }
@@ -54,14 +54,29 @@ const (
 	EventJobEnded             EventKind = "job-ended"
 )
 
+// Event is one thing that changed. From and To are set for a phase change;
+// Job is the job as it stood after a job event.
 type Event struct {
-	Kind    EventKind
-	At      time.Time
-	TaskID  string
-	From    Phase
-	To      Phase
-	Layer   int
-	Outcome Outcome
+	Kind EventKind `json:"kind"`
+	At   time.Time `json:"at"`
+	From Phase     `json:"from,omitempty"`
+	To   Phase     `json:"to,omitempty"`
+	Job  *Job      `json:"job,omitempty"`
+}
+
+func jobEvent(kind EventKind, at time.Time, job Job) Event {
+	return Event{Kind: kind, At: at, Job: &job}
+}
+
+// JobFrom is the job a history of events ends with: what Observe needs to
+// carry on after a restart without starting the same job twice.
+func JobFrom(events []Event) Job {
+	for index := len(events) - 1; index >= 0; index-- {
+		if events[index].Job != nil {
+			return *events[index].Job
+		}
+	}
+	return Job{}
 }
 
 // Observe folds one status into the state and says what changed.
@@ -98,20 +113,24 @@ func observeJob(job Job, phase Phase, at time.Time, print sdcp.PrintInfo, events
 	if print.TaskID == "" {
 		return job, events
 	}
-	if print.TaskID != job.TaskID {
+	started := print.TaskID != job.TaskID
+	if started {
 		job = Job{TaskID: print.TaskID, StartedAt: at}
-		events = append(events, Event{Kind: EventJobStarted, At: at, TaskID: job.TaskID})
 	}
 	if !job.Active() {
 		return job, events
 	}
-	if print.CurrentLayer > job.CurrentLayer {
-		events = append(events, Event{Kind: EventLayerChanged, At: at, TaskID: job.TaskID, Layer: print.CurrentLayer})
-	}
+	layerChanged := print.CurrentLayer > job.CurrentLayer
 	job.Filename = print.Filename
 	job.CurrentLayer = print.CurrentLayer
 	job.TotalLayers = print.TotalLayers
 	job.Progress = print.Progress
+	if started {
+		events = append(events, jobEvent(EventJobStarted, at, job))
+	}
+	if layerChanged {
+		events = append(events, jobEvent(EventLayerChanged, at, job))
+	}
 	if phase.Ended() {
 		job, events = endJob(job, outcomeOf(phase), at, events)
 	}
@@ -121,7 +140,7 @@ func observeJob(job Job, phase Phase, at time.Time, print sdcp.PrintInfo, events
 func endJob(job Job, outcome Outcome, at time.Time, events []Event) (Job, []Event) {
 	job.Outcome = outcome
 	job.EndedAt = at
-	return job, append(events, Event{Kind: EventJobEnded, At: at, TaskID: job.TaskID, Outcome: outcome})
+	return job, append(events, jobEvent(EventJobEnded, at, job))
 }
 
 func outcomeOf(phase Phase) Outcome {
