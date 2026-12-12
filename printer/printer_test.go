@@ -218,8 +218,8 @@ func TestAJobWhoseEndWasNotSeenIsLost(t *testing.T) {
 			ended = append(ended, event)
 		}
 	}
-	if len(ended) != 2 || ended[0].TaskID != "a" || ended[0].Outcome != OutcomeLost ||
-		ended[1].TaskID != "b" || ended[1].Outcome != OutcomeLost {
+	if len(ended) != 2 || ended[0].Job.TaskID != "a" || ended[0].Job.Outcome != OutcomeLost ||
+		ended[1].Job.TaskID != "b" || ended[1].Job.Outcome != OutcomeLost {
 		t.Fatalf("got %+v", ended)
 	}
 }
@@ -260,6 +260,20 @@ func TestDisconnectKeepsTheLastStatusAndReconnectIsNotUnexpected(t *testing.T) {
 	run.observe(idleStatus())
 	if run.count(EventUnexpectedTransition) != 0 || run.state.Job.Outcome != OutcomeLost {
 		t.Fatalf("got %+v", run.events)
+	}
+}
+
+func TestARestartCarriesOnWithTheStoredJob(t *testing.T) {
+	before := &run{now: epoch}
+	before.observe(printStatus(sdcp.PrintPrinting, "a"))
+	after := &run{now: before.now, state: State{Job: JobFrom(before.events)}}
+	after.observe(printStatus(sdcp.PrintPrinting, "a"))
+	after.observe(printStatus(sdcp.PrintComplete, "a"))
+	if after.count(EventJobStarted) != 0 || after.count(EventJobEnded) != 1 || after.state.Job.StartedAt != before.state.Job.StartedAt {
+		t.Fatalf("got %+v", after.events)
+	}
+	if (JobFrom(nil) != Job{}) {
+		t.Fatal("an empty history has a job")
 	}
 }
 

@@ -16,6 +16,8 @@ carbonctl is being rebuilt as a server that owns the printer, with an HTTP API a
 - `printer`: the printer's phase, its job and the events between two observations; the few commands carbonctl refuses (`Permit`). Pure.
 - `simulation`: a model of the printer for tests, with the faults the real one has shown. `Handle` answers a request frame as the printer would.
 - `session`: the one websocket to the printer. It connects and reconnects, matches each reply to its request and hands every message to a handler. Shell: it decides nothing about the printer.
+- `store`: the append-only log of events. `Store` is the interface; `File` (JSON lines) and `Memory` are its adapters, and every adapter passes `testStore`. Jobs are derived from the events, never stored beside them.
+- `service`: the printer as clients see it. It feeds the session's messages through `printer.Observe` into the store, applies `printer.Permit` before a command, and exposes the state as metrics. Shell: it holds no rule of its own.
 - `telemetry`: OpenTelemetry for the process. Traces, metrics and logs go over OTLP to the collector the standard `OTEL_*` variables name; logs also go to standard error.
 
 Rules for new code, in part from TigerBeetle's TigerStyle:
