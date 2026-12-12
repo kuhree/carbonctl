@@ -15,6 +15,7 @@ buildGoModule {
       ./go.mod
       ./go.sum
       (lib.fileset.fileFilter (file: file.hasExt "go") ./.)
+      ./sdcp/testdata
     ];
   };
   vendorHash = "sha256-IJjfVgO/IU7/22RamaXhVjDzh4cEug3bO68O4mAwDUM=";
