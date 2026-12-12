@@ -207,8 +207,8 @@ func TestPositionAndFlagRoundTrip(t *testing.T) {
 	encoded, err := json.Marshal(struct {
 		Position Position
 		Flag     Flag
-	}{Position{X: 1, Y: 2.5, Z: 3.25}, true})
-	if err != nil || string(encoded) != `{"Position":"1.00,2.50,3.25","Flag":1}` {
+	}{Position{X: 1, Y: 2.5, Z: 3.255}, true})
+	if err != nil || string(encoded) != `{"Position":"1,2.5,3.255","Flag":1}` {
 		t.Fatalf("got %s, %v", encoded, err)
 	}
 	var position Position
