@@ -33,6 +33,10 @@ Each operation of the API has one identity, and that is its name everywhere:
 command `carbonctl get-status`. The API describes itself at `/openapi.json`
 and `/docs`; MCP is at `/mcp`.
 
+The server's own address, <http://127.0.0.1:9086/>, is the page: what the
+printer is doing, its temperatures and events, and the controls the API
+offers.
+
 The print job, the files, the history, the camera, the feeder's filament and
 the machine's settings have operations of their own. `send_command` sends any
 other SDCP command, so nothing the printer can do is out of reach. carbonctl refuses a command only where it would wreck a running print:

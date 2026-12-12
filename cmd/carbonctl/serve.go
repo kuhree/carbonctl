@@ -26,6 +26,7 @@ import (
 	"git.kuhree.com/kuhree.com/carbonctl/store"
 	"git.kuhree.com/kuhree.com/carbonctl/telemetry"
 	"git.kuhree.com/kuhree.com/carbonctl/upload"
+	"git.kuhree.com/kuhree.com/carbonctl/web"
 )
 
 const (
@@ -99,7 +100,7 @@ func listenOnLoopback(address string) (net.Listener, error) {
 }
 
 // serveOn joins the parts and runs until the context ends: the store, the
-// service, the session to the printer, and the API with MCP beside it.
+// service, the session to the printer, and the API with MCP and the page beside it.
 func serveOn(ctx context.Context, listener net.Listener, config serveConfig) error {
 	events, err := store.OpenFile(filepath.Join(config.stateDirectory, eventsFilename))
 	if err != nil {
@@ -131,6 +132,8 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 	})
 	mux := http.NewServeMux()
 	mux.Handle("/", printerAPI)
+	mux.Handle("GET /{$}", web.Handler())
+	mux.Handle("GET "+web.AssetPrefix, web.Handler())
 	mux.Handle("/mcp", mcp.NewHandler(mcp.NewServer(version, operations, client.Client{
 		BaseURL: "http://carbonctl", HTTP: client.Through(printerAPI),
 	})))

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f4f2" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111312" />
+    <title>Printer</title>
+    <link rel="stylesheet" href="/page/page.css" />
+    <script type="module" src="/page/page.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <h1 id="printer-name">Printer</h1>
+      <p id="printer-detail" class="quiet"></p>
+      <p id="connection" class="connection" data-state="waiting">Connecting</p>
+    </header>
+
+    <div id="notices" class="notices" role="alert"></div>
+
+    <main class="layout">
+      <div class="column primary">
+        <section class="panel now" id="now" data-tone="muted" aria-labelledby="phase">
+          <div class="now-heading">
+            <h2 id="phase" class="phase">Waiting</h2>
+            <p id="job-caption" class="quiet"></p>
+          </div>
+          <p id="job-name" class="job-name"></p>
+          <p id="phase-note" class="note" hidden></p>
+          <div class="progress" id="progress" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100">
+            <div class="progress-fill" id="progress-fill"></div>
+          </div>
+          <dl class="facts">
+            <div><dt>Progress</dt><dd id="fact-progress">—</dd></div>
+            <div><dt>Layer</dt><dd id="fact-layer">—</dd></div>
+            <div><dt>Elapsed</dt><dd id="fact-elapsed">—</dd></div>
+            <div><dt>Remaining</dt><dd id="fact-remaining">—</dd></div>
+            <div><dt>Done at</dt><dd id="fact-finish">—</dd></div>
+          </dl>
+          <div class="actions" id="actions">
+            <button type="button" class="button" data-action="pause" hidden>Pause</button>
+            <button type="button" class="button primary" data-action="resume" hidden>Resume</button>
+            <button type="button" class="button danger" data-action="stop" hidden>Stop</button>
+          </div>
+        </section>
+
+        <section class="panel temperatures" aria-label="Temperatures">
+          <div class="temperature" data-temperature="nozzle">
+            <h3>Nozzle</h3>
+            <p class="reading">—</p>
+            <p class="target quiet"></p>
+            <form class="inline-form" data-setting="nozzleTarget" data-needs="set_machine_settings" hidden>
+              <input type="number" inputmode="numeric" min="0" max="350" step="1" aria-label="Nozzle target in degrees Celsius" />
+              <button type="submit" class="button small">Set</button>
+            </form>
+          </div>
+          <div class="temperature" data-temperature="bed">
+            <h3>Bed</h3>
+            <p class="reading">—</p>
+            <p class="target quiet"></p>
+            <form class="inline-form" data-setting="bedTarget" data-needs="set_machine_settings" hidden>
+              <input type="number" inputmode="numeric" min="0" max="120" step="1" aria-label="Bed target in degrees Celsius" />
+              <button type="submit" class="button small">Set</button>
+            </form>
+          </div>
+          <div class="temperature" data-temperature="chamber">
+            <h3>Chamber</h3>
+            <p class="reading">—</p>
+            <p class="target quiet"></p>
+          </div>
+        </section>
+
+        <section class="panel files" id="files-panel" data-needs="list_files" hidden>
+          <div class="panel-heading">
+            <h2>Files</h2>
+            <button type="button" class="button small" id="files-refresh">Refresh</button>
+          </div>
+          <div class="start-options" data-needs="start" hidden>
+            <label><input type="checkbox" id="is-bed-leveling-on" checked /> Level the bed</label>
+            <label><input type="checkbox" id="is-time-lapse-on" /> Time lapse</label>
+          </div>
+          <ul id="files" class="rows"></ul>
+          <p id="files-empty" class="quiet empty">No files on the printer.</p>
+          <form id="upload" class="upload" data-needs="upload_file" hidden>
+            <input type="file" id="upload-file" accept=".gcode,.3mf" aria-label="A file to send to the printer" required />
+            <button type="submit" class="button small">Upload</button>
+          </form>
+        </section>
+
+        <section class="panel machine" id="machine" data-needs-any="set_machine_settings move_axis home_axes" hidden>
+          <div class="panel-heading"><h2>Machine</h2></div>
+          <div class="settings" data-needs="set_machine_settings" hidden>
+            <div class="setting">
+              <span>Light</span>
+              <button type="button" class="button small" id="light" aria-pressed="false">Off</button>
+            </div>
+            <form class="setting" data-setting="speed">
+              <label for="speed">Speed</label>
+              <span class="inline-form">
+                <input id="speed" type="number" inputmode="numeric" min="10" max="200" step="1" />
+                <span class="unit">%</span>
+                <button type="submit" class="button small">Set</button>
+              </span>
+            </form>
+            <label class="setting fan">
+              <span>Model fan</span>
+              <input type="range" min="0" max="100" step="5" data-fan="model" data-setting="modelFan" />
+              <output>0%</output>
+            </label>
+            <label class="setting fan">
+              <span>Auxiliary fan</span>
+              <input type="range" min="0" max="100" step="5" data-fan="auxiliary" data-setting="auxiliaryFan" />
+              <output>0%</output>
+            </label>
+            <label class="setting fan">
+              <span>Chamber fan</span>
+              <input type="range" min="0" max="100" step="5" data-fan="chamber" data-setting="chamberFan" />
+              <output>0%</output>
+            </label>
+          </div>
+          <div class="move" id="move" data-needs="move_axis" hidden>
+            <label class="setting">
+              <span>Move by</span>
+              <select id="move-distance" aria-label="Distance of one move">
+                <option value="1">1 mm</option>
+                <option value="10" selected>10 mm</option>
+                <option value="50">50 mm</option>
+              </select>
+            </label>
+            <div class="move-buttons">
+              <button type="button" class="button small" data-axis="X" data-direction="-1">X −</button>
+              <button type="button" class="button small" data-axis="X" data-direction="1">X +</button>
+              <button type="button" class="button small" data-axis="Y" data-direction="-1">Y −</button>
+              <button type="button" class="button small" data-axis="Y" data-direction="1">Y +</button>
+              <button type="button" class="button small" data-axis="Z" data-direction="-1">Z −</button>
+              <button type="button" class="button small" data-axis="Z" data-direction="1">Z +</button>
+              <button type="button" class="button small" id="home" data-needs="home_axes" hidden>Home all</button>
+            </div>
+          </div>
+          <p id="move-note" class="quiet" hidden>The axes stay where they are while a job is underway.</p>
+        </section>
+      </div>
+
+      <div class="column secondary">
+        <section class="panel camera" id="camera" data-needs-any="stream_camera get_snapshot" hidden>
+          <div class="panel-heading">
+            <h2>Camera</h2>
+            <button type="button" class="button small" id="camera-refresh" hidden>Refresh</button>
+          </div>
+          <div class="camera-frame">
+            <img id="camera-image" alt="The printer's camera" />
+            <p id="camera-problem" class="quiet" hidden>The camera is not answering.</p>
+          </div>
+        </section>
+
+        <section class="panel events" aria-labelledby="events-heading">
+          <div class="panel-heading"><h2 id="events-heading">Events</h2></div>
+          <ol id="events" class="rows"></ol>
+          <p id="events-empty" class="quiet empty">Nothing has happened yet.</p>
+        </section>
+
+        <section class="panel jobs" aria-labelledby="jobs-heading">
+          <div class="panel-heading"><h2 id="jobs-heading">Jobs</h2></div>
+          <ul id="jobs" class="rows"></ul>
+          <p id="jobs-empty" class="quiet empty">carbonctl has watched no print yet.</p>
+          <div id="history-block" data-needs="get_history" hidden>
+            <h3 class="subheading">The printer's own history</h3>
+            <ul id="history" class="rows"></ul>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="confirmation" class="confirmation">
+      <form method="dialog">
+        <h2 id="confirmation-title"></h2>
+        <p id="confirmation-text"></p>
+        <div class="actions">
+          <button type="submit" class="button" value="cancel">Keep it</button>
+          <button type="submit" class="button danger" value="confirm" id="confirmation-confirm"></button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

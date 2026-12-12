@@ -17,6 +17,7 @@ buildGoModule rec {
       (lib.fileset.fileFilter (file: file.hasExt "go") ./.)
       ./sdcp/testdata
       ./api/openapi.json
+      ./web/page
     ];
   };
   vendorHash = "sha256-1dk80Phue6VpErlt5fbqq0u6QgJT5nSYKIVBwZhBs3Q=";
