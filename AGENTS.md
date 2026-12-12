@@ -23,7 +23,8 @@ The core is pure and the shell is thin: a package either decides (no clock, no s
 - `api`: the HTTP API, plain JSON, registered with huma. `openapi.json` is generated from the registered operations and committed; a test fails when the two differ, and `go test ./api -update` rewrites it. An operation's identity (`get_status`) is its name everywhere: the MCP tool `carbonctl_get_status`, the command `carbonctl get-status`.
 - `client`: calls the API from the OpenAPI document alone. It knows no operation by name. Pure, but for `Call`.
 - `mcp`: one MCP tool for each operation the document lists, through `client`.
-- `cmd/carbonctl`: `serve` joins the parts; every other command is one operation, through `client`. `wait` is the one command made of an operation: it follows `stream_events` until the job ends.
+- `web`: the page a browser opens at `/`, embedded in the binary: plain HTML, CSS and JavaScript modules with no build step and no request to another origin. `page/operations.js` is the one table of the calls it makes; it offers an operation only when `/openapi.json` lists it. `page/view.js` is pure; `page/page.js` is the shell.
+- `cmd/carbonctl`: `serve` joins the parts; every other command is one operation, through `client`. Two commands are made of an operation, `stream_events`: `wait` follows it until the job ends, and `watch` is the terminal page, whose rendering is pure (`watch_view.go`).
 - `telemetry`: OpenTelemetry for the process. Traces, metrics and logs go over OTLP to the collector the standard `OTEL_*` variables name; logs also go to standard error.
 
 Rules, in part from TigerBeetle's TigerStyle:

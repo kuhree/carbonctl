@@ -471,3 +471,21 @@ func TestAStartHasWorkedOnlyWhenTheJobIsSeenAtWork(t *testing.T) {
 		}
 	}
 }
+
+func TestAJobWhoseTaskGoesWithItsLastStatusEndsAsThatStatusSays(t *testing.T) {
+	printing := sdcp.Status{MachineStates: []sdcp.MachineState{sdcp.MachinePrinting}}
+	printing.Print = sdcp.PrintInfo{Status: sdcp.PrintPrinting, TaskID: "task-1", Filename: "part.gcode", CurrentLayer: 125, TotalLayers: 227}
+	stopped := sdcp.Status{MachineStates: []sdcp.MachineState{sdcp.MachineIdle}}
+	stopped.Print = sdcp.PrintInfo{Status: sdcp.PrintStopped}
+	gone := sdcp.Status{MachineStates: []sdcp.MachineState{sdcp.MachineIdle}}
+
+	state, _ := Observe(State{}, epoch, printing)
+	ended, events := Observe(state, epoch.Add(time.Second), stopped)
+	if ended.Job.Outcome != OutcomeStopped || ended.Job.CurrentLayer != 125 || events[len(events)-1].Kind != EventJobEnded {
+		t.Fatalf("a stop with no task gave %+v %+v", ended.Job, events)
+	}
+	lost, _ := Observe(state, epoch.Add(time.Second), gone)
+	if lost.Job.Outcome != OutcomeLost {
+		t.Fatalf("a job that vanished gave %+v", lost.Job)
+	}
+}

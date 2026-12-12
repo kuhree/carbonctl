@@ -31,6 +31,7 @@ const (
 const usage = `carbonctl owns an Elegoo Centauri Carbon and serves it over an HTTP API.
 
   carbonctl serve --printer <address>     run the server
+  carbonctl watch                         follow the printer on a full-screen terminal page
   carbonctl <operation> [--name value]    call one operation of a running server
   carbonctl wait                          follow the job underway until it ends
   carbonctl help <operation>              show an operation's arguments
@@ -63,6 +64,8 @@ func run(ctx context.Context, words []string, output, journal io.Writer) error {
 		return serve(ctx, words[1:], journal)
 	case "wait":
 		return wait(ctx, operations, words[1:], output)
+	case "watch":
+		return watch(ctx, words[1:], output, journal)
 	case "version", "--version":
 		fmt.Fprintln(output, version)
 		return nil

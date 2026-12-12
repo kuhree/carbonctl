@@ -42,7 +42,7 @@ func (request Request) Encode() ([]byte, error) {
 			Parameters:  parameters,
 			RequestID:   request.RequestID,
 			MainboardID: request.MainboardID,
-			Timestamp:   request.SentAt.Unix(),
+			Timestamp:   request.SentAt.UnixMilli(),
 			From:        fromWebClient,
 		},
 		Topic: "sdcp/request/" + request.MainboardID,
@@ -60,8 +60,10 @@ type requestData struct {
 	Parameters  any     `json:"Data"`
 	RequestID   string  `json:"RequestID"`
 	MainboardID string  `json:"MainboardID"`
-	Timestamp   int64   `json:"TimeStamp"`
-	From        int     `json:"From"`
+	// Timestamp is in milliseconds in a request, as the printer's own page
+	// sends it; the printer's messages carry seconds.
+	Timestamp int64 `json:"TimeStamp"`
+	From      int   `json:"From"`
 }
 
 // DecodeRequest reads a request as the printer does. The simulated printer
@@ -89,6 +91,6 @@ func DecodeRequest(frame []byte) (Request, error) {
 		MessageID:   envelope.ID,
 		RequestID:   envelope.Data.RequestID,
 		MainboardID: envelope.Data.MainboardID,
-		SentAt:      time.Unix(envelope.Data.Timestamp, 0),
+		SentAt:      time.UnixMilli(envelope.Data.Timestamp),
 	}, nil
 }

@@ -48,7 +48,7 @@ func TestRequestEncodesAsThePrinterExpects(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{"Id":"m1","Data":{"Cmd":258,"Data":{"Url":"/local"},"RequestID":"r1","MainboardID":"` + mainboardID +
-		`","TimeStamp":1797106325,"From":1},"Topic":"sdcp/request/` + mainboardID + `"}`
+		`","TimeStamp":1797106325000,"From":1},"Topic":"sdcp/request/` + mainboardID + `"}`
 	if string(encoded) != want {
 		t.Fatalf("got  %s\nwant %s", encoded, want)
 	}
@@ -244,7 +244,7 @@ func TestParametersEncodeAsThePrintersOwnPageSendsThem(t *testing.T) {
 		parameters any
 		want       string
 	}{
-		{StartPrint{Path: LocalPath("part.gcode"), BedLeveling: true}, `{"Filename":"/local/part.gcode","StartLayer":0,"Calibration_switch":1,"PrintPlatformType":0,"Tlp_Switch":0}`},
+		{StartPrint{Path: LocalPath("part.gcode"), BedLeveling: true}, `{"Filename":"/local/part.gcode","StartLayer":0,"Calibration_switch":1,"PrintPlatformType":0,"Tlp_Switch":0,"slot_map":[]}`},
 		{StartPrint{Path: "/local/a.gcode", Slots: []Slot{{ColorIndex: 1, TrayID: 2}}}, `{"Filename":"/local/a.gcode","StartLayer":0,"Calibration_switch":0,"PrintPlatformType":0,"Tlp_Switch":0,"slot_map":[{"t":1,"canvas_id":0,"tray_id":2}]}`},
 		{InDirectory{Path: LocalDirectory}, `{"Url":"/local"}`},
 		{DeleteFiles{Paths: []string{"/local/a.gcode"}}, `{"FileList":["/local/a.gcode"]}`},
