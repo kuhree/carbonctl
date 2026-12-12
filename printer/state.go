@@ -108,7 +108,14 @@ func Disconnect(previous State, at time.Time) (State, []Event) {
 
 func observeJob(job Job, phase Phase, at time.Time, print sdcp.PrintInfo, events []Event) (Job, []Event) {
 	if job.Active() && print.TaskID != job.TaskID {
-		job, events = endJob(job, OutcomeLost, at, events)
+		// The printer drops the task from the very status that says the
+		// job stopped (seen 2026-12-12), so an ended phase with no task is
+		// that job's end, seen.
+		outcome := OutcomeLost
+		if print.TaskID == "" && phase.Ended() {
+			outcome = outcomeOf(phase)
+		}
+		job, events = endJob(job, outcome, at, events)
 	}
 	if print.TaskID == "" {
 		return job, events
