@@ -861,7 +861,7 @@
             "type": "boolean"
           },
           "outcome": {
-            "description": "completed, failed, stopped or other.",
+            "description": "complete, failed, stopped or other: the words a job's outcome uses.",
             "type": "string"
           },
           "printed_layers": {

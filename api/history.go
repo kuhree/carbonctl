@@ -17,7 +17,7 @@ type Task struct {
 	TaskID        string    `json:"task_id"`
 	Filename      string    `json:"filename"`
 	FilePath      string    `json:"file_path"`
-	Outcome       string    `json:"outcome" doc:"completed, failed, stopped or other."`
+	Outcome       string    `json:"outcome" doc:"complete, failed, stopped or other: the words a job's outcome uses."`
 	BeganAt       time.Time `json:"began_at"`
 	EndedAt       time.Time `json:"ended_at"`
 	PrintedLayers int       `json:"printed_layers"`
@@ -28,7 +28,7 @@ type Task struct {
 }
 
 var taskOutcomes = map[sdcp.TaskStatus]string{
-	sdcp.TaskCompleted: "completed", sdcp.TaskFailed: "failed", sdcp.TaskStopped: "stopped",
+	sdcp.TaskCompleted: "complete", sdcp.TaskFailed: "failed", sdcp.TaskStopped: "stopped",
 }
 
 // tasksOf is the printer's tasks as the API gives them, newest first.

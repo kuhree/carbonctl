@@ -173,7 +173,7 @@ func TestThePrintersHistoryComesNewestFirst(t *testing.T) {
 	}
 	fixture.call(http.MethodGet, "/history", "", &history)
 	if len(history.Tasks) != 2 || history.Tasks[0].Filename != "second.gcode" || history.Tasks[0].Outcome != "stopped" ||
-		history.Tasks[1].Filename != "first.gcode" || history.Tasks[1].Outcome != "completed" || history.Tasks[1].TotalLayers != 1 {
+		history.Tasks[1].Filename != "first.gcode" || history.Tasks[1].Outcome != "complete" || history.Tasks[1].TotalLayers != 1 {
 		t.Fatalf("got %+v", history.Tasks)
 	}
 	fixture.call(http.MethodGet, "/history?limit=1", "", &history)

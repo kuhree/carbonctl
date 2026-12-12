@@ -218,7 +218,7 @@ func TestAPrintFromFileToFinishOverTheCommandLine(t *testing.T) {
 	if output, err := running.carbonctl("wait"); err != nil || strings.Count(output, "\n") != 1 || !strings.Contains(output, `"phase":"complete"`) {
 		t.Fatalf("a wait with no job underway gave %q %v", output, err)
 	}
-	if output, err := running.carbonctl("get-history"); err != nil || !strings.Contains(output, `"outcome": "completed"`) {
+	if output, err := running.carbonctl("get-history"); err != nil || !strings.Contains(output, `"outcome": "complete"`) {
 		t.Fatalf("the history is %q %v", output, err)
 	}
 
