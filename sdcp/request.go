@@ -67,3 +67,32 @@ type requestData struct {
 	Timestamp   int64   `json:"TimeStamp"`
 	From        int     `json:"From"`
 }
+
+// DecodeRequest reads a request as the printer does. The simulated printer
+// uses it; Parameters holds the request's body as sent.
+func DecodeRequest(frame []byte) (Request, error) {
+	var envelope struct {
+		ID   string `json:"Id"`
+		Data struct {
+			Command     Command         `json:"Cmd"`
+			Parameters  json.RawMessage `json:"Data"`
+			RequestID   string          `json:"RequestID"`
+			MainboardID string          `json:"MainboardID"`
+			Timestamp   int64           `json:"TimeStamp"`
+		} `json:"Data"`
+	}
+	if err := json.Unmarshal(frame, &envelope); err != nil {
+		return Request{}, err
+	}
+	if envelope.Data.RequestID == "" {
+		return Request{}, ErrMissingRequestID
+	}
+	return Request{
+		Command:     envelope.Data.Command,
+		Parameters:  envelope.Data.Parameters,
+		MessageID:   envelope.ID,
+		RequestID:   envelope.Data.RequestID,
+		MainboardID: envelope.Data.MainboardID,
+		SentAt:      time.Unix(envelope.Data.Timestamp, 0),
+	}, nil
+}

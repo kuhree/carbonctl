@@ -14,7 +14,9 @@ carbonctl is being rebuilt as a server that owns the printer, with an HTTP API a
 
 - `sdcp`: the protocol. Requests encode, messages decode. Pure.
 - `printer`: the printer's phase, its job and the events between two observations; the few commands carbonctl refuses (`Permit`). Pure.
-- `simulation`: a model of the printer for tests, with the faults the real one has shown.
+- `simulation`: a model of the printer for tests, with the faults the real one has shown. `Handle` answers a request frame as the printer would.
+- `session`: the one websocket to the printer. It connects and reconnects, matches each reply to its request and hands every message to a handler. Shell: it decides nothing about the printer.
+- `telemetry`: OpenTelemetry for the process. Traces, metrics and logs go over OTLP to the collector the standard `OTEL_*` variables name; logs also go to standard error.
 
 Rules for new code, in part from TigerBeetle's TigerStyle:
 
@@ -26,9 +28,10 @@ Rules for new code, in part from TigerBeetle's TigerStyle:
 - **The core reads no clock and no randomness.** The caller passes the time and the identities in.
 - **Tests are fast and the same on every run.** A random test takes its seed from its name and prints it. Each behaviour is tested on a recorded message, on the simulated printer, and on random histories with invariants checked after every step; each decoder has a fuzz target.
 - **A fault seen on the real printer becomes a fault of the simulation** (`simulation.Fault`), with the date it was seen.
+- **What is not measured cannot be fixed.** Everything the shell does to the printer is a span and a metric with its outcome as a label; a new shell package brings its instruments with it.
 - **A function fits on a screen** (about 70 lines) and the standard library is preferred to a dependency.
 
-`nix develop -c go test ./sdcp ./printer ./simulation` runs in under a second. A fuzz target runs with `go test ./sdcp -run XXX -fuzz FuzzDecode -fuzztime 30s`.
+`nix develop -c go test ./sdcp ./printer ./simulation` runs in under a second; `./session` talks to the simulated printer over a real websocket and takes about a second, and is run with `-race`. `CARBONCTL_PRINTER_ADDRESS=<address> go test -run TestLiveReadOnly ./session` reads the real printer with commands that change nothing. A fuzz target runs with `go test ./sdcp -run XXX -fuzz FuzzDecode -fuzztime 30s`.
 
 ## Laws of the old server
 
