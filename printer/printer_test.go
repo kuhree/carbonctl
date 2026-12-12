@@ -1,0 +1,413 @@
+package printer
+
+import (
+	"fmt"
+	"math/rand"
+	"os"
+	"reflect"
+	"testing"
+	"time"
+
+	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
+	"git.kuhree.com/kuhree.com/carbonctl/simulation"
+)
+
+var epoch = time.Unix(1797100000, 0).UTC()
+
+func idleStatus() sdcp.Status {
+	return sdcp.Status{MachineStates: []sdcp.MachineState{sdcp.MachineIdle}}
+}
+
+func printStatus(status sdcp.PrintStatus, taskID string) sdcp.Status {
+	return sdcp.Status{
+		MachineStates: []sdcp.MachineState{sdcp.MachinePrinting},
+		Print:         sdcp.PrintInfo{Status: status, TaskID: taskID},
+	}
+}
+
+func TestPhaseOf(t *testing.T) {
+	cases := []struct {
+		name   string
+		status sdcp.Status
+		want   Phase
+	}{
+		{"idle", idleStatus(), PhaseIdle},
+		{"machine printing before the print reports", sdcp.Status{MachineStates: []sdcp.MachineState{sdcp.MachinePrinting}}, PhasePreparing},
+		{"preheating", printStatus(sdcp.PrintPreheating, ""), PhasePreparing},
+		{"printing", printStatus(sdcp.PrintPrinting, "a"), PhasePrinting},
+		{"paused", printStatus(sdcp.PrintPaused, "a"), PhasePaused},
+		{"complete", printStatus(sdcp.PrintComplete, "a"), PhaseComplete},
+		{"a print error wins over the status", sdcp.Status{
+			MachineStates: []sdcp.MachineState{sdcp.MachinePrinting},
+			Print:         sdcp.PrintInfo{Status: sdcp.PrintPrinting, ErrorNumber: 2},
+		}, PhaseFailed},
+		{"file transfer", sdcp.Status{MachineStates: []sdcp.MachineState{sdcp.MachineFileTransfer}}, PhaseBusy},
+		{"a print status no list has", printStatus(99, "a"), PhaseUnknown},
+		{"a machine state no list has", sdcp.Status{MachineStates: []sdcp.MachineState{99}}, PhaseUnknown},
+		{"no machine state", sdcp.Status{}, PhaseUnknown},
+	}
+	for _, test := range cases {
+		if got := PhaseOf(test.status); got != test.want {
+			t.Errorf("%s: got %s, want %s", test.name, got, test.want)
+		}
+	}
+}
+
+func TestPhaseOfTheRecordedStatus(t *testing.T) {
+	frame, err := os.ReadFile("../sdcp/testdata/status_preparing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := sdcp.Decode(frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := PhaseOf(message.(sdcp.StatusReport).Status); got != PhasePreparing {
+		t.Fatalf("got %s", got)
+	}
+}
+
+func TestEveryPhaseHasItsExpectedTransitions(t *testing.T) {
+	known := map[Phase]bool{}
+	for _, phase := range Phases {
+		known[phase] = true
+	}
+	for _, phase := range Phases {
+		if _, ok := expectedNext[phase]; !ok && phase != PhaseUnknown {
+			t.Errorf("%s has no row in expectedNext", phase)
+		}
+	}
+	for from, targets := range expectedNext {
+		for _, to := range targets {
+			if !known[from] || !known[to] || from == to {
+				t.Errorf("expectedNext has %s to %s", from, to)
+			}
+		}
+	}
+	for _, mapped := range phaseOfPrintStatus {
+		if !known[mapped] {
+			t.Errorf("phaseOfPrintStatus names %s", mapped)
+		}
+	}
+}
+
+type run struct {
+	state  State
+	events []Event
+	now    time.Time
+}
+
+func (run *run) observe(status sdcp.Status) {
+	run.now = run.now.Add(time.Second)
+	var events []Event
+	run.state, events = Observe(run.state, run.now, status)
+	run.events = append(run.events, events...)
+}
+
+func (run *run) kinds() []EventKind {
+	kinds := make([]EventKind, 0, len(run.events))
+	for _, event := range run.events {
+		if event.Kind != EventPhaseChanged && event.Kind != EventLayerChanged {
+			kinds = append(kinds, event.Kind)
+		}
+	}
+	return kinds
+}
+
+func (run *run) count(kind EventKind) int {
+	count := 0
+	for _, event := range run.events {
+		if event.Kind == kind {
+			count++
+		}
+	}
+	return count
+}
+
+func TestAPrintFromStartToComplete(t *testing.T) {
+	model := simulation.New(map[string]int{"part.gcode": 3})
+	run := &run{now: epoch}
+	run.observe(model.Status())
+	if ack := model.Send(sdcp.CommandStartPrint, "part.gcode"); ack != sdcp.Accepted {
+		t.Fatalf("start answered %d", ack)
+	}
+	for step := 0; step < 10; step++ {
+		run.observe(model.Status())
+		model.Tick()
+	}
+	want := []EventKind{EventConnected, EventJobStarted, EventJobEnded}
+	if !reflect.DeepEqual(run.kinds(), want) {
+		t.Fatalf("got %v", run.kinds())
+	}
+	job := run.state.Job
+	if job.TaskID != "task-1" || job.Filename != "part.gcode" || job.Outcome != OutcomeComplete ||
+		job.CurrentLayer != 3 || job.Active() || run.state.Phase != PhaseComplete {
+		t.Fatalf("got %+v in %s", job, run.state.Phase)
+	}
+	if run.count(EventLayerChanged) != 3 {
+		t.Fatalf("got %d layer events", run.count(EventLayerChanged))
+	}
+}
+
+func TestPauseResumeAndStop(t *testing.T) {
+	model := simulation.New(map[string]int{"part.gcode": 50})
+	run := &run{now: epoch}
+	step := func() { model.Tick(); run.observe(model.Status()) }
+	model.Send(sdcp.CommandStartPrint, "part.gcode")
+	for range 6 {
+		step()
+	}
+	model.Send(sdcp.CommandPausePrint, "")
+	step()
+	if run.state.Phase != PhasePaused {
+		t.Fatalf("after pause: %s", run.state.Phase)
+	}
+	model.Send(sdcp.CommandResumePrint, "")
+	run.observe(model.Status())
+	step()
+	if run.state.Phase != PhasePrinting || !run.state.Job.Active() {
+		t.Fatalf("after resume: %s", run.state.Phase)
+	}
+	model.Send(sdcp.CommandStopPrint, "")
+	run.observe(model.Status())
+	step()
+	if run.state.Phase != PhaseStopped || run.state.Job.Outcome != OutcomeStopped {
+		t.Fatalf("after stop: %s, %+v", run.state.Phase, run.state.Job)
+	}
+	if run.count(EventUnexpectedTransition) != 0 {
+		t.Fatalf("unexpected transitions: %+v", run.events)
+	}
+}
+
+func TestAStartThatNeverLoadsHasNoJob(t *testing.T) {
+	model := simulation.New(map[string]int{"part.gcode": 3})
+	model.Inject(simulation.FaultHangAfterStart)
+	run := &run{now: epoch}
+	run.observe(model.Status())
+	if ack := model.Send(sdcp.CommandStartPrint, "part.gcode"); ack != sdcp.Accepted {
+		t.Fatalf("start answered %d", ack)
+	}
+	for range 20 {
+		model.Tick()
+		run.observe(model.Status())
+	}
+	if run.state.Phase != PhasePreparing || run.state.Job.Exists() || run.count(EventJobStarted) != 0 {
+		t.Fatalf("got %s with job %+v", run.state.Phase, run.state.Job)
+	}
+}
+
+func TestTheRefusedFirstStartIsAcceptedTheSecondTime(t *testing.T) {
+	model := simulation.New(map[string]int{"part.gcode": 3})
+	model.Inject(simulation.FaultRefuseNextStart)
+	if ack := model.Send(sdcp.CommandStartPrint, "part.gcode"); ack != 2 {
+		t.Fatalf("first start answered %d", ack)
+	}
+	if ack := model.Send(sdcp.CommandStartPrint, "part.gcode"); ack != sdcp.Accepted {
+		t.Fatalf("second start answered %d", ack)
+	}
+}
+
+func TestAJobWhoseEndWasNotSeenIsLost(t *testing.T) {
+	run := &run{now: epoch}
+	run.observe(printStatus(sdcp.PrintPrinting, "a"))
+	run.observe(printStatus(sdcp.PrintPrinting, "b"))
+	run.observe(idleStatus())
+	ended := []Event{}
+	for _, event := range run.events {
+		if event.Kind == EventJobEnded {
+			ended = append(ended, event)
+		}
+	}
+	if len(ended) != 2 || ended[0].TaskID != "a" || ended[0].Outcome != OutcomeLost ||
+		ended[1].TaskID != "b" || ended[1].Outcome != OutcomeLost {
+		t.Fatalf("got %+v", ended)
+	}
+}
+
+func TestAnEndedTaskStillReportedDoesNotStartAgain(t *testing.T) {
+	run := &run{now: epoch}
+	run.observe(printStatus(sdcp.PrintPrinting, "a"))
+	run.observe(printStatus(sdcp.PrintComplete, "a"))
+	lingering := idleStatus()
+	lingering.Print.TaskID = "a"
+	run.observe(lingering)
+	run.observe(lingering)
+	if run.count(EventJobStarted) != 1 || run.count(EventJobEnded) != 1 || run.state.Job.Outcome != OutcomeComplete {
+		t.Fatalf("got %+v", run.events)
+	}
+}
+
+func TestAnUnexpectedTransitionIsFollowedAndReported(t *testing.T) {
+	run := &run{now: epoch}
+	run.observe(idleStatus())
+	run.observe(printStatus(sdcp.PrintComplete, ""))
+	if run.state.Phase != PhaseComplete || run.count(EventUnexpectedTransition) != 1 {
+		t.Fatalf("got %s, %+v", run.state.Phase, run.events)
+	}
+}
+
+func TestDisconnectKeepsTheLastStatusAndReconnectIsNotUnexpected(t *testing.T) {
+	run := &run{now: epoch}
+	run.observe(printStatus(sdcp.PrintPrinting, "a"))
+	state, events := Disconnect(run.state, run.now)
+	if state.Connected || state.Phase != PhasePrinting || len(events) != 1 || events[0].Kind != EventDisconnected {
+		t.Fatalf("got %+v, %+v", state, events)
+	}
+	if again, events := Disconnect(state, run.now); again.Connected || events != nil {
+		t.Fatalf("a second disconnect gave %+v", events)
+	}
+	run.state = state
+	run.observe(idleStatus())
+	if run.count(EventUnexpectedTransition) != 0 || run.state.Job.Outcome != OutcomeLost {
+		t.Fatalf("got %+v", run.events)
+	}
+}
+
+func TestPermit(t *testing.T) {
+	printing := State{Connected: true, ObservedAt: epoch, Phase: PhasePrinting}
+	idle := State{Connected: true, ObservedAt: epoch, Phase: PhaseIdle}
+	cases := []struct {
+		name    string
+		state   State
+		now     time.Time
+		command sdcp.Command
+		reason  string
+	}{
+		{"move at rest", idle, epoch, sdcp.CommandMoveAxis, ""},
+		{"start at rest", idle, epoch, sdcp.CommandStartPrint, ""},
+		{"move under a print", printing, epoch, sdcp.CommandMoveAxis, "the printer is printing"},
+		{"home under a print", printing, epoch, sdcp.CommandHomeAxis, "the printer is printing"},
+		{"start over a print", printing, epoch, sdcp.CommandStartPrint, "the printer is printing"},
+		{"move on an old status", idle, epoch.Add(time.Minute), sdcp.CommandMoveAxis, "the last status is 1m0s old"},
+		{"move when not connected", State{}, epoch, sdcp.CommandMoveAxis, "the printer is not connected, so its phase is not known"},
+		{"stop under a print", printing, epoch, sdcp.CommandStopPrint, ""},
+		{"set fans under a print", printing, epoch, sdcp.CommandSetStatus, ""},
+		{"stop when not connected", State{}, epoch, sdcp.CommandStopPrint, ""},
+	}
+	for _, test := range cases {
+		err := Permit(test.state, test.now, test.command)
+		switch {
+		case test.reason == "" && err != nil:
+			t.Errorf("%s: refused: %v", test.name, err)
+		case test.reason != "" && (err == nil || err.(Refusal).Reason != test.reason):
+			t.Errorf("%s: got %v, want %q", test.name, err, test.reason)
+		}
+	}
+	if !Guarded(sdcp.CommandMoveAxis) || Guarded(sdcp.CommandStopPrint) {
+		t.Fatal("Guarded is wrong")
+	}
+}
+
+// checkInvariants holds what must be true after every observation, whatever
+// the printer sent.
+func checkInvariants(run *run, status sdcp.Status) error {
+	if run.state.Phase != PhaseOf(status) {
+		return fmt.Errorf("phase %s is not the status's %s", run.state.Phase, PhaseOf(status))
+	}
+	open := run.count(EventJobStarted) - run.count(EventJobEnded)
+	if open != 0 && open != 1 {
+		return fmt.Errorf("%d jobs are open", open)
+	}
+	if (open == 1) != run.state.Job.Active() {
+		return fmt.Errorf("%d jobs open but the state's job active is %v", open, run.state.Job.Active())
+	}
+	if run.state.Job.Active() && run.state.Job.TaskID != status.Print.TaskID {
+		return fmt.Errorf("active job %q is not the status's task %q", run.state.Job.TaskID, status.Print.TaskID)
+	}
+	if run.state.Job.Active() && run.state.Phase.Ended() {
+		return fmt.Errorf("a job is active in %s", run.state.Phase)
+	}
+	return nil
+}
+
+func arbitraryStatus(random *rand.Rand) sdcp.Status {
+	status := sdcp.Status{
+		MachineStates: []sdcp.MachineState{sdcp.MachineState(random.Intn(14))},
+		Print: sdcp.PrintInfo{
+			Status:       sdcp.PrintStatus(random.Intn(28)),
+			TaskID:       []string{"", "a", "b", "c"}[random.Intn(4)],
+			CurrentLayer: random.Intn(5),
+			ErrorNumber:  []int{0, 0, 0, 0, 0, 0, 0, 3}[random.Intn(8)],
+		},
+	}
+	if random.Intn(20) == 0 {
+		status.MachineStates = nil
+	}
+	return status
+}
+
+// One seed is one history: a simulated printer driven by random commands,
+// with disconnects and statuses no printer should send mixed in. A failure
+// prints its seed; `-run 'TestRandomHistories/seed-N'` replays it.
+func TestRandomHistories(t *testing.T) {
+	commands := []sdcp.Command{sdcp.CommandStartPrint, sdcp.CommandPausePrint, sdcp.CommandResumePrint, sdcp.CommandStopPrint}
+	for seed := int64(0); seed < 300; seed++ {
+		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
+			random := rand.New(rand.NewSource(seed))
+			model := simulation.New(map[string]int{"small.gcode": 2, "large.gcode": 40})
+			if seed%7 == 0 {
+				model.Inject(simulation.FaultHangAfterStart)
+			}
+			run := &run{now: epoch}
+			for step := 0; step < 400; step++ {
+				var status sdcp.Status
+				switch choice := random.Intn(100); {
+				case choice < 60:
+					model.Tick()
+					status = model.Status()
+				case choice < 85:
+					model.Send(commands[random.Intn(len(commands))], []string{"small.gcode", "large.gcode", "missing.gcode"}[random.Intn(3)])
+					status = model.Status()
+				case choice < 90:
+					run.state, _ = Disconnect(run.state, run.now)
+					continue
+				default:
+					status = arbitraryStatus(random)
+				}
+				run.observe(status)
+				if err := checkInvariants(run, status); err != nil {
+					t.Fatalf("step %d: %v", step, err)
+				}
+			}
+		})
+	}
+}
+
+func TestTheSimulatedPrinterAloneNeverSurprises(t *testing.T) {
+	commands := []sdcp.Command{sdcp.CommandStartPrint, sdcp.CommandPausePrint, sdcp.CommandResumePrint, sdcp.CommandStopPrint}
+	for seed := int64(0); seed < 100; seed++ {
+		random := rand.New(rand.NewSource(seed))
+		model := simulation.New(map[string]int{"small.gcode": 2, "large.gcode": 40})
+		run := &run{now: epoch}
+		for step := 0; step < 400; step++ {
+			if random.Intn(4) == 0 {
+				model.Send(commands[random.Intn(len(commands))], []string{"small.gcode", "large.gcode"}[random.Intn(2)])
+			} else {
+				model.Tick()
+			}
+			run.observe(model.Status())
+		}
+		if run.count(EventUnexpectedTransition) != 0 {
+			for _, event := range run.events {
+				if event.Kind == EventUnexpectedTransition {
+					t.Fatalf("seed %d: %s to %s", seed, event.From, event.To)
+				}
+			}
+		}
+	}
+}
+
+func FuzzObserve(f *testing.F) {
+	f.Add(int64(1), uint16(50))
+	f.Fuzz(func(t *testing.T, seed int64, steps uint16) {
+		random := rand.New(rand.NewSource(seed))
+		run := &run{now: epoch}
+		for step := 0; step < int(steps%500); step++ {
+			status := arbitraryStatus(random)
+			run.observe(status)
+			if err := checkInvariants(run, status); err != nil {
+				t.Fatalf("seed %d step %d: %v", seed, step, err)
+			}
+		}
+	})
+}

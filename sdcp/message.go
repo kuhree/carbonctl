@@ -132,3 +132,13 @@ func firstNonEmpty(values ...string) string {
 	}
 	return ""
 }
+
+// EncodeStatusReport writes a status as the printer sends it. The simulated
+// printer and the tests use it; carbonctl never sends one.
+func EncodeStatusReport(report StatusReport) ([]byte, error) {
+	return json.Marshal(struct {
+		Status      Status `json:"Status"`
+		MainboardID string `json:"MainboardID"`
+		Topic       string `json:"Topic"`
+	}{report.Status, report.MainboardID, "sdcp/status/" + report.MainboardID})
+}

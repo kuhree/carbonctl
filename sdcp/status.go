@@ -16,8 +16,8 @@ const (
 	MachineTesting      MachineState = 4
 )
 
-// PrintStatus is PrintInfo.Status. The printer sends values the protocol's
-// documentation does not list; they are kept as sent.
+// PrintStatus is PrintInfo.Status. Values 11 to 26 are the Centauri Carbon's own,
+// as Elegoo's elegoo-link lists them; a value outside the list is kept as sent.
 type PrintStatus int
 
 const (
@@ -121,5 +121,36 @@ func (position *Position) UnmarshalJSON(payload []byte) error {
 }
 
 func (position Position) MarshalJSON() ([]byte, error) {
-	return []byte(fmt.Sprintf(`"%.2f,%.2f,%.2f"`, position.X, position.Y, position.Z)), nil
+	format := func(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) }
+	return []byte(`"` + format(position.X) + "," + format(position.Y) + "," + format(position.Z) + `"`), nil
 }
+
+const (
+	MachineLeveling     MachineState = 5
+	MachineInputShaping MachineState = 6
+	MachineStopping     MachineState = 7
+	MachineStopped      MachineState = 8
+	MachineHoming       MachineState = 9
+	MachineFeeding      MachineState = 10
+	MachineTuning       MachineState = 11
+	MachineRecovering   MachineState = 12
+)
+
+const (
+	PrintChecking         PrintStatus = 11
+	PrintResuming         PrintStatus = 12
+	PrintPrinting         PrintStatus = 13
+	PrintError            PrintStatus = 14
+	PrintLeveling         PrintStatus = 15
+	PrintPreheating       PrintStatus = 16
+	PrintResonanceTesting PrintStatus = 17
+	PrintStarted          PrintStatus = 18
+	PrintLeveled          PrintStatus = 19
+	PrintPreheated        PrintStatus = 20
+	PrintHomed            PrintStatus = 21
+	PrintResonanceTested  PrintStatus = 22
+	PrintFeeding          PrintStatus = 23
+	PrintUnloading        PrintStatus = 24
+	PrintUnloadFailed     PrintStatus = 25
+	PrintUnloadPaused     PrintStatus = 26
+)
