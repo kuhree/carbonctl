@@ -1,6 +1,7 @@
 package sdcp
 
 import (
+	"encoding/json"
 	"path"
 	"strings"
 )
@@ -17,7 +18,10 @@ func LocalPath(name string) string {
 	return LocalDirectory + "/" + path.Base(strings.TrimSpace(name))
 }
 
-// StartPrint starts a file that is on the printer.
+// StartPrint starts a file that is on the printer. Every field is sent,
+// the slots as an empty list when there are none, as the printer's own page
+// does: starts sent with fields left out were accepted and never began
+// (2026-12-09).
 type StartPrint struct {
 	Path         string `json:"Filename"`
 	StartLayer   int    `json:"StartLayer"`
@@ -26,7 +30,15 @@ type StartPrint struct {
 	TimeLapse    Flag   `json:"Tlp_Switch"`
 	// Slots says which tray of the feeder prints each colour of the file.
 	// Without it the printer uses the loaded filament.
-	Slots []Slot `json:"slot_map,omitempty"`
+	Slots []Slot `json:"slot_map"`
+}
+
+func (start StartPrint) MarshalJSON() ([]byte, error) {
+	type plain StartPrint
+	if start.Slots == nil {
+		start.Slots = []Slot{}
+	}
+	return json.Marshal(plain(start))
 }
 
 type Slot struct {
