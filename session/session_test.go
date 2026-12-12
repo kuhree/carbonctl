@@ -190,7 +190,11 @@ func TestTooManyPendingRequestsAreRefusedAtOnce(t *testing.T) {
 
 func TestADroppedConnectionFailsItsRequestsAndComesBack(t *testing.T) {
 	fixture := start(t, simulation.New(map[string]int{"part.gcode": 3}))
-	eventually(t, "the first reads finish", func() bool { return len(fixture.received.statuses()) >= 1 })
+	eventually(t, "the first reads finish", func() bool {
+		fixture.session.mutex.Lock()
+		defer fixture.session.mutex.Unlock()
+		return len(fixture.received.statuses()) >= 1 && len(fixture.session.pending) == 0
+	})
 	fixture.host.With(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
 	failed := make(chan error, 1)
 	go func() {
