@@ -1,131 +1,176 @@
+// carbonctl is the server that owns the printer and the command line that
+// calls it. `carbonctl serve` is the server; every other command is one
+// operation of the server's API, read from its OpenAPI document.
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
-	"flag"
-	"log/slog"
-	"net"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
+	"strings"
 	"syscall"
-	"time"
 
-	"git.kuhree.com/kuhree.com/carbonctl/internal/camera"
-	"git.kuhree.com/kuhree.com/carbonctl/internal/control"
-	"git.kuhree.com/kuhree.com/carbonctl/internal/history"
-	"git.kuhree.com/kuhree.com/carbonctl/internal/printer"
-	"git.kuhree.com/kuhree.com/carbonctl/internal/server"
-	"git.kuhree.com/kuhree.com/carbonctl/internal/snapshots"
-	"git.kuhree.com/kuhree.com/carbonctl/internal/state"
+	"git.kuhree.com/kuhree.com/carbonctl/api"
+	"git.kuhree.com/kuhree.com/carbonctl/client"
 )
 
-type config struct {
-	listenAddress     string
-	printerURL        string
-	statePath         string
-	cameraURL         string
-	snapshotDirectory string
-	snapshotRetention time.Duration
-}
+// version is set when the package is built.
+var version = "development"
+
+const (
+	defaultServer     = "http://127.0.0.1:9086"
+	serverEnvironment = "CARBONCTL_SERVER"
+)
+
+const usage = `carbonctl owns an Elegoo Centauri Carbon and serves it over an HTTP API.
+
+  carbonctl serve --printer <address>     run the server
+  carbonctl <operation> [--name value]    call one operation of a running server
+  carbonctl help <operation>              show an operation's arguments
+
+The server is %s unless --server or %s names another.
+Operations:
+
+%s`
 
 func main() {
-	var configuration config
-	flag.StringVar(&configuration.listenAddress, "listen", "127.0.0.1:9086", "loopback HTTP listen address")
-	flag.StringVar(&configuration.printerURL, "printer-url", "", "OpenCentauri WebSocket URL")
-	flag.StringVar(&configuration.statePath, "state", "", "persistent state document path")
-	flag.StringVar(&configuration.cameraURL, "camera-url", "", "OpenCentauri MJPEG URL")
-	flag.StringVar(&configuration.snapshotDirectory, "snapshot-dir", "", "retained snapshot directory")
-	flag.DurationVar(&configuration.snapshotRetention, "snapshot-retention", 72*time.Hour, "retained snapshot lifetime")
-	flag.Parse()
-
-	if err := run(configuration); err != nil {
-		slog.Error("carbonctl stopped", "error", err)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, os.Args[1:], os.Stdout, os.Stderr)
+	stop()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "carbonctl:", err)
 		os.Exit(1)
 	}
 }
 
-func run(configuration config) error {
-	host, _, err := net.SplitHostPort(configuration.listenAddress)
+func run(ctx context.Context, words []string, output, journal io.Writer) error {
+	operations, err := client.Operations(api.Document)
 	if err != nil {
 		return err
 	}
-	ip := net.ParseIP(host)
-	if ip == nil || !ip.IsLoopback() {
-		return server.ErrNonLoopback
+	if len(words) == 0 {
+		words = []string{"help"}
 	}
-
-	listener, err := net.Listen("tcp", configuration.listenAddress)
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	var workers sync.WaitGroup
-	defer func() {
-		stop()
-		workers.Wait()
-	}()
-	store, err := state.Open(configuration.statePath)
-	if err != nil {
-		return err
-	}
-	archive := snapshots.Store{Directory: configuration.snapshotDirectory}
-	if err := archive.Cleanup(ctx, configuration.snapshotRetention); err != nil {
-		return err
-	}
-	workers.Add(1)
-	cleanupInterval := snapshots.CleanupInterval(configuration.snapshotRetention, 0)
-	go func() {
-		defer workers.Done()
-		snapshots.RunCleanup(ctx, archive, configuration.snapshotRetention, cleanupInterval, func(err error) {
-			slog.Warn("snapshot retention cleanup failed", "error", err)
-		})
-	}()
-	client := &http.Client{Timeout: server.SnapshotTimeout}
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
-		if err := (printer.Client{URL: configuration.printerURL, Observer: printer.Observer(store)}).Run(ctx); err != nil {
-			slog.Error("printer observation stopped", "error", err)
-			stop()
+	switch words[0] {
+	case "serve":
+		return serve(ctx, words[1:], journal)
+	case "version", "--version":
+		fmt.Fprintln(output, version)
+		return nil
+	case "help", "--help", "-h":
+		if len(words) > 1 {
+			operation, found := client.Find(operations, words[1])
+			if !found {
+				return fmt.Errorf("there is no operation %q", words[1])
+			}
+			fmt.Fprint(output, client.OperationUsage(operation))
+			return nil
 		}
-	}()
-	media := server.Media{
-		Camera:    camera.Client{URL: configuration.cameraURL, HTTPClient: client},
-		Archive:   archive,
-		History:   history.Client{Querier: printer.Querier{URL: configuration.printerURL}, Status: store},
-		Status:    store,
-		Retention: configuration.snapshotRetention,
-	}
-	controller := control.New(store, printer.Commander{URL: configuration.printerURL})
-	service := &http.Server{
-		Handler: server.New(store,
-			server.WithTools(media.Tools()...),
-			server.WithTools(server.Controls{Controller: controller}.Tools()...),
-		),
-		ReadHeaderTimeout: server.HeaderTimeout,
-		ReadTimeout:       server.ReadTimeout,
-		WriteTimeout:      server.WriteTimeout,
-		IdleTimeout:       server.IdleTimeout,
-	}
-	shutdownDone := make(chan struct{})
-	go func() {
-		defer close(shutdownDone)
-		<-ctx.Done()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), server.ShutdownTimeout)
-		defer cancel()
-		_ = service.Shutdown(shutdownCtx)
-	}()
-	serveErr := service.Serve(listener)
-	stop()
-	<-shutdownDone
-	workers.Wait()
-	if errors.Is(serveErr, http.ErrServerClosed) {
+		fmt.Fprintf(output, usage, defaultServer, serverEnvironment, client.Usage(operations))
 		return nil
 	}
-	return serveErr
+	operation, found := client.Find(operations, words[0])
+	if !found {
+		return fmt.Errorf("there is no operation %q; `carbonctl help` lists them", words[0])
+	}
+	return call(ctx, operation, words[1:], output)
+}
+
+// call runs one operation against the server and prints its answer. The
+// words --server, --file and --output are the command line's own; the rest
+// are the operation's arguments.
+func call(ctx context.Context, operation client.Operation, words []string, output io.Writer) error {
+	server := os.Getenv(serverEnvironment)
+	if server == "" {
+		server = defaultServer
+	}
+	var filePath, outputPath string
+	own := map[string]*string{"--server": &server, "--file": &filePath, "--output": &outputPath}
+	var rest []string
+	for index := 0; index < len(words); index++ {
+		name, value, hasValue := strings.Cut(words[index], "=")
+		target, isOwn := own[name]
+		switch {
+		case !isOwn:
+			rest = append(rest, words[index])
+		case hasValue:
+			*target = value
+		case index+1 < len(words):
+			index++
+			*target = words[index]
+		default:
+			return fmt.Errorf("%s needs a value", name)
+		}
+	}
+	arguments, err := client.ParseArguments(operation, rest)
+	if err != nil {
+		return err
+	}
+	var file io.Reader
+	if filePath != "" {
+		opened, err := os.Open(filePath)
+		if err != nil {
+			return err
+		}
+		defer opened.Close()
+		file = opened
+	}
+	caller := client.Client{BaseURL: server}
+	if operation.IsStream {
+		return follow(ctx, caller, operation, arguments, output)
+	}
+	result, err := caller.Call(ctx, operation, arguments, file)
+	if err != nil {
+		return err
+	}
+	return show(result, outputPath, output)
+}
+
+// follow copies a stream to the output until it ends or the command is
+// interrupted.
+func follow(ctx context.Context, caller client.Client, operation client.Operation, arguments map[string]any, output io.Writer) error {
+	response, err := caller.Open(ctx, operation, arguments, nil)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode >= http.StatusBadRequest {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		return errors.New(client.Result{StatusCode: response.StatusCode, MediaType: "application/problem+json", Body: body}.Problem())
+	}
+	if _, err := io.Copy(output, response.Body); err != nil && ctx.Err() == nil {
+		return err
+	}
+	return nil
+}
+
+func show(result client.Result, outputPath string, output io.Writer) error {
+	switch {
+	case result.IsError():
+		return errors.New(result.Problem())
+	case outputPath != "":
+		if err := os.WriteFile(outputPath, result.Body, 0o644); err != nil {
+			return err
+		}
+		fmt.Fprintf(output, "wrote %d bytes of %s to %s\n", len(result.Body), result.MediaType, outputPath)
+	case result.IsJSON():
+		var indented bytes.Buffer
+		if err := json.Indent(&indented, result.Body, "", "  "); err != nil {
+			return err
+		}
+		fmt.Fprintln(output, strings.TrimSpace(indented.String()))
+	case len(result.Body) == 0:
+	case strings.HasPrefix(result.MediaType, "text/"):
+		_, err := output.Write(result.Body)
+		return err
+	default:
+		return fmt.Errorf("the answer is %s; name a file for it with --output", result.MediaType)
+	}
+	return nil
 }

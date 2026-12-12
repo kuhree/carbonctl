@@ -1,60 +1,176 @@
 package main
 
 import (
-	"net"
-	"net/http"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
-	"syscall"
+	"strings"
 	"testing"
 	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"git.kuhree.com/kuhree.com/carbonctl/simulation"
 )
 
-func TestRunTreatsSignalShutdownAsSuccess(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+// running is the whole server on a free port, connected over a real
+// websocket to the simulated printer.
+type running struct {
+	t              *testing.T
+	host           *simulation.Host
+	server         string
+	stateDirectory string
+	stop           func()
+}
+
+func startServer(t *testing.T, files map[string]int, stateDirectory string) *running {
+	t.Helper()
+	host := simulation.NewHost(simulation.New(files))
+	listener, err := listenOnLoopback("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	errCh := make(chan error, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan error, 1)
 	go func() {
-		errCh <- run(config{
-			listenAddress: address,
-			printerURL:    "ws://127.0.0.1:1/websocket",
-			statePath:     filepath.Join(t.TempDir(), "state.json"),
+		stopped <- serveOn(ctx, listener, serveConfig{
+			websocketURL: host.URL(), stateDirectory: stateDirectory,
 		})
 	}()
+	running := &running{t: t, host: host, server: "http://" + listener.Addr().String(), stateDirectory: stateDirectory}
+	running.stop = func() {
+		cancel()
+		select {
+		case err := <-stopped:
+			if err != nil {
+				t.Errorf("the server stopped with %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("the server did not stop")
+		}
+		host.Close()
+	}
+	return running
+}
 
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		response, requestErr := http.Get("http://" + address + "/health")
-		if requestErr == nil {
-			_ = response.Body.Close()
-			break
+// carbonctl runs the command line against the server.
+func (running *running) carbonctl(words ...string) (string, error) {
+	var output bytes.Buffer
+	err := run(context.Background(), append(words, "--server", running.server), &output, io.Discard)
+	return output.String(), err
+}
+
+func (running *running) eventually(what string, words []string, holds func(output string) bool) {
+	running.t.Helper()
+	var output string
+	var err error
+	for range 200 {
+		if output, err = running.carbonctl(words...); err == nil && holds(output) {
+			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if time.Now().After(deadline) {
-		t.Fatal("carbonctl did not start")
+	running.t.Fatalf("%s never held; last answer %q %v", what, output, err)
+}
+
+func hasPhase(phase string) func(string) bool {
+	return func(output string) bool { return strings.Contains(output, `"phase": "`+phase+`"`) }
+}
+
+func TestTheServerTheCommandLineAndMCPEndToEnd(t *testing.T) {
+	running := startServer(t, map[string]int{"part.gcode": 50}, t.TempDir())
+	defer running.stop()
+
+	running.eventually("the printer is connected and idle", []string{"get-status"}, hasPhase("idle"))
+	running.eventually("the printer has said what it is", []string{"get-printer"}, func(output string) bool {
+		return strings.Contains(output, `"name": "Simulated"`)
+	})
+
+	if _, err := running.carbonctl("pause"); err == nil || !strings.Contains(err.Error(), "the printer refused pause-print") {
+		t.Fatalf("pausing an idle printer gave %v", err)
 	}
-	process, err := os.FindProcess(os.Getpid())
+	if output, err := running.carbonctl("send-command", "--command", "128", "--parameters", `{"Filename":"/local/part.gcode"}`); err != nil || !strings.Contains(output, `"is_accepted": true`) {
+		t.Fatalf("start gave %q %v", output, err)
+	}
+	for range 6 {
+		running.host.Tick()
+	}
+	running.eventually("the print is underway", []string{"get-status"}, hasPhase("printing"))
+	if _, err := running.carbonctl("send-command", "--command", "401", "--parameters", `{"Axis":"X","Step":10}`); err == nil || !strings.Contains(err.Error(), "move-axis") {
+		t.Fatalf("moving an axis mid-print gave %v", err)
+	}
+
+	transport := &sdk.StreamableClientTransport{Endpoint: running.server + "/mcp"}
+	session, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(), transport, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := process.Signal(syscall.SIGTERM); err != nil {
+	defer session.Close()
+	paused, err := session.CallTool(context.Background(), &sdk.CallToolParams{Name: "carbonctl_pause"})
+	if err != nil || paused.IsError {
+		t.Fatalf("the pause tool gave %+v %v", paused, err)
+	}
+	for range 3 {
+		running.host.Tick()
+	}
+	running.eventually("the print is paused", []string{"get-status"}, hasPhase("paused"))
+
+	output, err := running.carbonctl("list-jobs")
+	var jobs struct {
+		Jobs []struct {
+			Filename string `json:"filename"`
+		} `json:"jobs"`
+	}
+	if err != nil || json.Unmarshal([]byte(output), &jobs) != nil || len(jobs.Jobs) != 1 || jobs.Jobs[0].Filename != "part.gcode" {
+		t.Fatalf("the jobs are %q %v", output, err)
+	}
+}
+
+func TestARestartedServerStillKnowsTheJob(t *testing.T) {
+	stateDirectory := t.TempDir()
+	first := startServer(t, map[string]int{"part.gcode": 50}, stateDirectory)
+	first.eventually("the printer is idle", []string{"get-status"}, hasPhase("idle"))
+	if _, err := first.carbonctl("send-command", "--command", "128", "--parameters", `{"Filename":"/local/part.gcode"}`); err != nil {
 		t.Fatal(err)
 	}
+	first.eventually("the job is recorded", []string{"list-jobs"}, func(output string) bool { return strings.Contains(output, "part.gcode") })
+	first.stop()
 
-	select {
-	case err := <-errCh:
-		if err != nil {
-			t.Fatalf("run() error = %v, want clean shutdown", err)
+	log, err := os.ReadFile(filepath.Join(stateDirectory, eventsFilename))
+	if err != nil || !bytes.Contains(log, []byte(`"job-started"`)) {
+		t.Fatalf("the event log holds %q %v", log, err)
+	}
+
+	second := startServer(t, nil, stateDirectory)
+	defer second.stop()
+	second.eventually("the stored job is listed", []string{"list-jobs"}, func(output string) bool { return strings.Contains(output, "part.gcode") })
+}
+
+func TestTheCommandLineExplainsItself(t *testing.T) {
+	var output bytes.Buffer
+	if err := run(context.Background(), nil, &output, io.Discard); err != nil || !strings.Contains(output.String(), "get-status") || !strings.Contains(output.String(), "carbonctl serve") {
+		t.Fatalf("got %q %v", output.String(), err)
+	}
+	output.Reset()
+	if err := run(context.Background(), []string{"help", "list-events"}, &output, io.Discard); err != nil || !strings.Contains(output.String(), "--task-id") {
+		t.Fatalf("got %q %v", output.String(), err)
+	}
+	if err := run(context.Background(), []string{"levitate"}, &output, io.Discard); err == nil {
+		t.Fatal("an operation that does not exist was accepted")
+	}
+}
+
+func TestTheServerListensOnLoopbackOnly(t *testing.T) {
+	for _, address := range []string{"0.0.0.0:0", "192.0.2.1:0", "example.com:80"} {
+		if listener, err := listenOnLoopback(address); err == nil {
+			listener.Close()
+			t.Errorf("%s was accepted", address)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("run() did not stop after SIGTERM")
+	}
+	if err := serve(context.Background(), nil, io.Discard); err == nil || !strings.Contains(err.Error(), "--printer") {
+		t.Fatalf("serve without a printer gave %v", err)
 	}
 }

@@ -34,10 +34,29 @@ type Service struct {
 	config      Config
 	instruments instruments
 
-	mutex      sync.Mutex
-	state      printer.State
-	attributes sdcp.Attributes
+	mutex       sync.Mutex
+	state       printer.State
+	attributes  sdcp.Attributes
+	subscribers map[chan Update]struct{}
 }
+
+// Update is what a subscriber gets after each status the printer sends: the
+// state it led to and the records it added to the store.
+type Update struct {
+	State   printer.State
+	Records []store.Record
+}
+
+const (
+	// SubscriberBufferUpdates is how far a subscriber may fall behind before
+	// it is dropped. A dropped subscriber's channel is closed; it subscribes
+	// again and reads what it missed from the store.
+	SubscriberBufferUpdates = 64
+	// StatusRefreshInterval is how old the status may get before KeepFresh
+	// asks the printer for it. It is under printer.StatusMaximumAge, so a
+	// guarded command is not refused for a stale status on an idle printer.
+	StatusRefreshInterval = 4 * time.Second
+)
 
 // New restores the last job from the store, so a restart in the middle of a
 // print carries on with it.
@@ -56,7 +75,10 @@ func New(ctx context.Context, config Config) (*Service, error) {
 	for index, record := range records {
 		events[index] = record.Event
 	}
-	service := &Service{config: config, state: printer.State{Job: printer.JobFrom(events)}}
+	service := &Service{
+		config: config, state: printer.State{Job: printer.JobFrom(events)},
+		subscribers: map[chan Update]struct{}{},
+	}
 	service.instruments, err = newInstruments(config.MeterProvider, service)
 	return service, err
 }
@@ -88,7 +110,7 @@ func (service *Service) HandleMessage(at time.Time, message sdcp.Message) {
 		next, events := printer.Observe(service.state, at, message.Status)
 		service.state = next
 		service.mutex.Unlock()
-		service.record(events)
+		service.publish(Update{State: next, Records: service.record(events)})
 	case sdcp.AttributesReport:
 		service.mutex.Lock()
 		service.attributes = message.Attributes
@@ -106,7 +128,62 @@ func (service *Service) HandleDisconnect(at time.Time) {
 	next, events := printer.Disconnect(service.state, at)
 	service.state = next
 	service.mutex.Unlock()
-	service.record(events)
+	service.publish(Update{State: next, Records: service.record(events)})
+}
+
+// Subscribe returns every update from now on, and the function that ends
+// the subscription.
+func (service *Service) Subscribe() (<-chan Update, func()) {
+	updates := make(chan Update, SubscriberBufferUpdates)
+	service.mutex.Lock()
+	service.subscribers[updates] = struct{}{}
+	service.mutex.Unlock()
+	return updates, func() { service.drop(updates) }
+}
+
+func (service *Service) drop(updates chan Update) {
+	service.mutex.Lock()
+	defer service.mutex.Unlock()
+	if _, subscribed := service.subscribers[updates]; subscribed {
+		delete(service.subscribers, updates)
+		close(updates)
+	}
+}
+
+func (service *Service) publish(update Update) {
+	service.mutex.Lock()
+	defer service.mutex.Unlock()
+	for updates := range service.subscribers {
+		select {
+		case updates <- update:
+		default:
+			delete(service.subscribers, updates)
+			close(updates)
+			service.instruments.countDroppedSubscriber(context.Background())
+		}
+	}
+}
+
+// KeepFresh asks the printer for its status whenever the last one is older
+// than StatusRefreshInterval, until the context ends. The printer pushes its
+// status while it works; this covers the times it does not.
+func (service *Service) KeepFresh(ctx context.Context) {
+	ticker := time.NewTicker(StatusRefreshInterval / 2)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		state := service.State()
+		if !state.Connected || service.config.Now().Sub(state.ObservedAt) < StatusRefreshInterval {
+			continue
+		}
+		if _, err := service.Send(ctx, sdcp.CommandStatus, nil); err != nil && ctx.Err() == nil {
+			service.config.Logger.WarnContext(ctx, "the status could not be refreshed", "error", err)
+		}
+	}
 }
 
 // Send sends a command unless it is one of the few that would wreck a print
@@ -135,9 +212,9 @@ func (service *Service) Jobs(ctx context.Context) ([]printer.Job, error) {
 	return store.Jobs(records), nil
 }
 
-func (service *Service) record(events []printer.Event) {
+func (service *Service) record(events []printer.Event) []store.Record {
 	if len(events) == 0 {
-		return
+		return nil
 	}
 	ctx := context.Background()
 	for _, event := range events {
@@ -159,8 +236,10 @@ func (service *Service) record(events []printer.Event) {
 		}
 		service.config.Logger.Log(ctx, level, "printer event", attributes...)
 	}
-	if _, err := service.config.Store.Append(ctx, events); err != nil {
+	records, err := service.config.Store.Append(ctx, events)
+	if err != nil {
 		service.instruments.countStoreFailure(ctx)
 		service.config.Logger.ErrorContext(ctx, "events were not stored", "error", err, "events", len(events))
 	}
+	return records
 }

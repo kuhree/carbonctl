@@ -5,16 +5,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -35,64 +31,11 @@ var testLimits = Limits{
 	PendingMaximum:        8,
 }
 
-// host puts the simulated printer behind a real websocket.
-type host struct {
-	server     *httptest.Server
-	mutex      sync.Mutex
-	printer    *simulation.Printer
-	connection *websocket.Conn
-	heartbeats atomic.Int64
-}
-
-func newHost(t *testing.T, printer *simulation.Printer) *host {
+func newHost(t *testing.T, printer *simulation.Printer) *simulation.Host {
 	t.Helper()
-	host := &host{printer: printer}
-	upgrader := websocket.Upgrader{}
-	host.server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		connection, err := upgrader.Upgrade(writer, request, nil)
-		if err != nil {
-			return
-		}
-		host.mutex.Lock()
-		host.connection = connection
-		host.mutex.Unlock()
-		for {
-			_, frame, err := connection.ReadMessage()
-			if err != nil {
-				return
-			}
-			if string(frame) == simulation.Heartbeat {
-				host.heartbeats.Add(1)
-			}
-			host.mutex.Lock()
-			for _, answer := range host.printer.Handle(frame) {
-				_ = connection.WriteMessage(websocket.TextMessage, answer)
-			}
-			host.mutex.Unlock()
-		}
-	}))
-	t.Cleanup(host.server.Close)
+	host := simulation.NewHost(printer)
+	t.Cleanup(host.Close)
 	return host
-}
-
-func (host *host) url() string { return "ws" + strings.TrimPrefix(host.server.URL, "http") }
-
-func (host *host) with(change func(*simulation.Printer)) {
-	host.mutex.Lock()
-	defer host.mutex.Unlock()
-	change(host.printer)
-}
-
-func (host *host) push(frame []byte) {
-	host.mutex.Lock()
-	defer host.mutex.Unlock()
-	_ = host.connection.WriteMessage(websocket.TextMessage, frame)
-}
-
-func (host *host) drop() {
-	host.mutex.Lock()
-	defer host.mutex.Unlock()
-	_ = host.connection.Close()
 }
 
 type received struct {
@@ -114,7 +57,7 @@ func (received *received) statuses() []sdcp.Status {
 }
 
 type fixture struct {
-	host     *host
+	host     *simulation.Host
 	session  *Session
 	received *received
 	metrics  *sdkmetric.ManualReader
@@ -128,8 +71,7 @@ func start(t *testing.T, printer *simulation.Printer) *fixture {
 		metrics: sdkmetric.NewManualReader(), spans: tracetest.NewInMemoryExporter(),
 	}
 	session, err := New(Config{
-		URL:         fixture.host.url(),
-		MainboardID: simulation.MainboardID,
+		URL: fixture.host.URL(),
 		OnMessage: func(_ time.Time, message sdcp.Message) {
 			fixture.received.mutex.Lock()
 			fixture.received.messages = append(fixture.received.messages, message)
@@ -188,8 +130,8 @@ func TestTheStatusArrivesOnConnectingAndWhenPushed(t *testing.T) {
 		t.Fatalf("start: %+v, %v", response, err)
 	}
 	var frame []byte
-	fixture.host.with(func(printer *simulation.Printer) { printer.Tick(); frame = printer.StatusFrame() })
-	fixture.host.push(frame)
+	fixture.host.With(func(printer *simulation.Printer) { printer.Tick(); frame = printer.StatusFrame() })
+	fixture.host.Push(frame)
 	eventually(t, "the pushed status arrives", func() bool {
 		statuses := fixture.received.statuses()
 		return statuses[len(statuses)-1].Print.Status == sdcp.PrintHoming
@@ -215,7 +157,7 @@ func TestAReplyWithAStrayByteStillMatches(t *testing.T) {
 
 func TestNoReplyTimesOutAndLeavesNothingPending(t *testing.T) {
 	fixture := start(t, simulation.New(nil))
-	fixture.host.with(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
+	fixture.host.With(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
 	_, err := fixture.session.Request(context.Background(), sdcp.CommandListFiles, nil)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v", err)
@@ -230,7 +172,7 @@ func TestNoReplyTimesOutAndLeavesNothingPending(t *testing.T) {
 func TestTooManyPendingRequestsAreRefusedAtOnce(t *testing.T) {
 	fixture := start(t, simulation.New(nil))
 	eventually(t, "the first reads finish", func() bool { return len(fixture.received.statuses()) >= 1 })
-	fixture.host.with(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
+	fixture.host.With(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
 	var waiting sync.WaitGroup
 	for range testLimits.PendingMaximum {
 		waiting.Go(func() { _, _ = fixture.session.Request(context.Background(), sdcp.CommandListFiles, nil) })
@@ -249,7 +191,7 @@ func TestTooManyPendingRequestsAreRefusedAtOnce(t *testing.T) {
 func TestADroppedConnectionFailsItsRequestsAndComesBack(t *testing.T) {
 	fixture := start(t, simulation.New(map[string]int{"part.gcode": 3}))
 	eventually(t, "the first reads finish", func() bool { return len(fixture.received.statuses()) >= 1 })
-	fixture.host.with(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
+	fixture.host.With(func(printer *simulation.Printer) { printer.Inject(simulation.FaultNoReply) })
 	failed := make(chan error, 1)
 	go func() {
 		_, err := fixture.session.Request(context.Background(), sdcp.CommandListFiles, nil)
@@ -260,7 +202,7 @@ func TestADroppedConnectionFailsItsRequestsAndComesBack(t *testing.T) {
 		defer fixture.session.mutex.Unlock()
 		return len(fixture.session.pending) == 1
 	})
-	fixture.host.drop()
+	fixture.host.Drop()
 	if err := <-failed; !errors.Is(err, ErrDisconnected) {
 		t.Fatalf("got %v", err)
 	}
@@ -269,7 +211,7 @@ func TestADroppedConnectionFailsItsRequestsAndComesBack(t *testing.T) {
 		defer fixture.received.mutex.Unlock()
 		return fixture.received.disconnects == 1
 	})
-	fixture.host.with(func(printer *simulation.Printer) { *printer = *simulation.New(map[string]int{"part.gcode": 3}) })
+	fixture.host.With(func(printer *simulation.Printer) { *printer = *simulation.New(map[string]int{"part.gcode": 3}) })
 	eventually(t, "a request works again", func() bool {
 		_, err := fixture.session.Request(context.Background(), sdcp.CommandListFiles, nil)
 		return err == nil
@@ -277,7 +219,7 @@ func TestADroppedConnectionFailsItsRequestsAndComesBack(t *testing.T) {
 }
 
 func TestRequestWithoutAConnectionFailsAtOnce(t *testing.T) {
-	session, err := New(Config{URL: "ws://127.0.0.1:1/websocket", MainboardID: "m", Limits: testLimits})
+	session, err := New(Config{URL: "ws://127.0.0.1:1/websocket", Limits: testLimits})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +251,7 @@ func TestManyRequestsAtOnceEachGetTheirOwnReply(t *testing.T) {
 
 func TestTheHeartbeatIsSent(t *testing.T) {
 	fixture := start(t, simulation.New(nil))
-	eventually(t, "heartbeats arrive", func() bool { return fixture.host.heartbeats.Load() >= 2 })
+	eventually(t, "heartbeats arrive", func() bool { return fixture.host.Heartbeats.Load() >= 2 })
 }
 
 func TestRequestsAreMeasuredAndTraced(t *testing.T) {
@@ -381,10 +323,6 @@ func TestLiveReadOnly(t *testing.T) {
 	received := &received{}
 	session, err := New(Config{
 		URL: "ws://" + address + ":3030/websocket",
-		Discover: func(ctx context.Context) (string, error) {
-			discovery, err := Discover(ctx, address)
-			return discovery.MainboardID, err
-		},
 		OnMessage: func(_ time.Time, message sdcp.Message) {
 			received.mutex.Lock()
 			received.messages = append(received.messages, message)

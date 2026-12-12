@@ -19,6 +19,7 @@ type instruments struct {
 	jobs          metric.Int64Counter
 	guarded       metric.Int64Counter
 	storeFailures metric.Int64Counter
+	dropped       metric.Int64Counter
 }
 
 // newInstruments registers the counters and the gauges. A gauge is read from
@@ -43,6 +44,7 @@ func newInstruments(provider metric.MeterProvider, service *Service) (instrument
 	result.jobs = counter("carbonctl.printer.jobs", "Jobs ended, by outcome.")
 	result.guarded = counter("carbonctl.commands.guarded", "Commands a guard refused, by command.")
 	result.storeFailures = counter("carbonctl.store.failures", "Writes of events to the store that failed.")
+	result.dropped = counter("carbonctl.subscribers.dropped", "Subscribers dropped for falling behind.")
 	if err != nil {
 		return result, err
 	}
@@ -125,4 +127,8 @@ func (instruments instruments) countGuarded(ctx context.Context, command sdcp.Co
 
 func (instruments instruments) countStoreFailure(ctx context.Context) {
 	instruments.storeFailures.Add(ctx, 1)
+}
+
+func (instruments instruments) countDroppedSubscriber(ctx context.Context) {
+	instruments.dropped.Add(ctx, 1)
 }

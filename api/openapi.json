@@ -1,0 +1,982 @@
+{
+  "components": {
+    "schemas": {
+      "CommandInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "parameters": {
+            "additionalProperties": {},
+            "description": "The command's Data object, in the printer's own field names.",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "CommandResult": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledgement": {
+            "description": "The printer's verdict; 0 is success.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "command": {
+            "description": "The SDCP command number.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "data": {
+            "description": "The answer's data as the printer sent it."
+          },
+          "is_accepted": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "refusal": {
+            "description": "Why the printer refused, where the protocol says.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "name",
+          "acknowledgement",
+          "is_accepted"
+        ],
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'",
+            "type": "string"
+          },
+          "message": {
+            "description": "Error message text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value at the given location"
+          }
+        },
+        "type": "object"
+      },
+      "ErrorModel": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "description": "A human-readable explanation specific to this occurrence of the problem.",
+            "examples": [
+              "Property foo is required but is missing."
+            ],
+            "type": "string"
+          },
+          "errors": {
+            "description": "Optional list of individual error details",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "instance": {
+            "description": "A URI reference that identifies the specific occurrence of the problem.",
+            "examples": [
+              "https://example.com/error-log/abc123"
+            ],
+            "format": "uri",
+            "type": "string"
+          },
+          "status": {
+            "description": "HTTP status code",
+            "examples": [
+              400
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short, human-readable summary of the problem type. This value should not change between occurrences of the error.",
+            "examples": [
+              "Bad Request"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "description": "A URI reference to human-readable documentation for the error.",
+            "examples": [
+              "https://example.com/errors/example"
+            ],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Event": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "at"
+        ],
+        "type": "object"
+      },
+      "EventsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/Record"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "type": "object"
+      },
+      "Fans": {
+        "additionalProperties": false,
+        "properties": {
+          "auxiliary": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "chamber": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "model": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "auxiliary",
+          "chamber"
+        ],
+        "type": "object"
+      },
+      "Job": {
+        "additionalProperties": false,
+        "properties": {
+          "current_layer": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "progress_percent": {
+            "format": "double",
+            "type": "number"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "total_layers": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "task_id",
+          "filename",
+          "started_at",
+          "current_layer",
+          "total_layers",
+          "progress_percent"
+        ],
+        "type": "object"
+      },
+      "JobsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "jobs": {
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "jobs"
+        ],
+        "type": "object"
+      },
+      "Position": {
+        "additionalProperties": false,
+        "properties": {
+          "x": {
+            "format": "double",
+            "type": "number"
+          },
+          "y": {
+            "format": "double",
+            "type": "number"
+          },
+          "z": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "z"
+        ],
+        "type": "object"
+      },
+      "Printer": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "brand_name": {
+            "type": "string"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "file_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "firmware_version": {
+            "type": "string"
+          },
+          "is_camera_connected": {
+            "type": "boolean"
+          },
+          "is_usb_disk_connected": {
+            "type": "boolean"
+          },
+          "machine_name": {
+            "type": "string"
+          },
+          "mainboard_id": {
+            "type": "string"
+          },
+          "maximum_video_streams": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "protocol_version": {
+            "type": "string"
+          },
+          "remaining_bytes": {
+            "description": "Free storage on the printer.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "video_streams": {
+            "description": "Video streams open now.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "machine_name",
+          "brand_name",
+          "firmware_version",
+          "protocol_version",
+          "mainboard_id",
+          "address",
+          "capabilities",
+          "file_types",
+          "remaining_bytes",
+          "is_camera_connected",
+          "is_usb_disk_connected",
+          "video_streams",
+          "maximum_video_streams"
+        ],
+        "type": "object"
+      },
+      "Record": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/Event"
+          },
+          "sequence": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sequence",
+          "event"
+        ],
+        "type": "object"
+      },
+      "Status": {
+        "additionalProperties": false,
+        "properties": {
+          "age_seconds": {
+            "description": "How old that status is.",
+            "format": "double",
+            "type": "number"
+          },
+          "elapsed_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "error_number": {
+            "description": "The printer's error code for the print, 0 when it has none.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "fans_percent": {
+            "$ref": "#/components/schemas/Fans"
+          },
+          "has_feeder": {
+            "description": "Whether the filament feeder (CANVAS) is connected.",
+            "type": "boolean"
+          },
+          "is_connected": {
+            "description": "Whether carbonctl's connection to the printer is up.",
+            "type": "boolean"
+          },
+          "is_light_on": {
+            "type": "boolean"
+          },
+          "is_time_lapse_on": {
+            "type": "boolean"
+          },
+          "job": {
+            "$ref": "#/components/schemas/Job",
+            "description": "The job underway, or the last one carbonctl saw."
+          },
+          "machine_states": {
+            "description": "The printer's own machine state codes (SDCP CurrentStatus).",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "observed_at": {
+            "description": "When the printer last sent its status.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "phase": {
+            "description": "What the printer is doing: unknown, idle, busy, preparing, printing, feeding, pausing, paused, resuming, stopping, stopped, complete or failed.",
+            "type": "string"
+          },
+          "position_millimetres": {
+            "$ref": "#/components/schemas/Position"
+          },
+          "print_status": {
+            "description": "The printer's own print status code (SDCP PrintInfo.Status).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "remaining_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "speed_percent": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "temperatures": {
+            "$ref": "#/components/schemas/Temperatures"
+          },
+          "total_seconds": {
+            "description": "The printer's estimate for the whole print.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "z_offset_millimetres": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "is_connected",
+          "observed_at",
+          "age_seconds",
+          "phase",
+          "machine_states",
+          "print_status",
+          "error_number",
+          "elapsed_seconds",
+          "total_seconds",
+          "remaining_seconds",
+          "speed_percent",
+          "temperatures",
+          "fans_percent",
+          "position_millimetres",
+          "z_offset_millimetres",
+          "is_light_on",
+          "has_feeder",
+          "is_time_lapse_on"
+        ],
+        "type": "object"
+      },
+      "Temperature": {
+        "additionalProperties": false,
+        "properties": {
+          "current_celsius": {
+            "format": "double",
+            "type": "number"
+          },
+          "target_celsius": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "current_celsius",
+          "target_celsius"
+        ],
+        "type": "object"
+      },
+      "Temperatures": {
+        "additionalProperties": false,
+        "properties": {
+          "bed": {
+            "$ref": "#/components/schemas/Temperature"
+          },
+          "chamber": {
+            "$ref": "#/components/schemas/Temperature"
+          },
+          "nozzle": {
+            "$ref": "#/components/schemas/Temperature"
+          }
+        },
+        "required": [
+          "nozzle",
+          "bed",
+          "chamber"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "The Elegoo Centauri Carbon as carbonctl serves it: its status, its events and jobs, and every command the printer takes.",
+    "title": "carbonctl",
+    "version": "1.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/commands/{command}": {
+      "post": {
+        "description": "The whole protocol, for what no other operation covers. The answer is the printer's own, refusals included. Only a command that would wreck a running print (moving or homing an axis, starting another print) is refused before it is sent.",
+        "operationId": "send_command",
+        "parameters": [
+          {
+            "description": "The SDCP command number, such as 258 to list files.",
+            "in": "path",
+            "name": "command",
+            "required": true,
+            "schema": {
+              "description": "The SDCP command number, such as 258 to list files.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommandInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send any SDCP command to the printer",
+        "tags": [
+          "commands"
+        ]
+      }
+    },
+    "/events": {
+      "get": {
+        "description": "Every change carbonctl saw on the printer, oldest first: connections, phase changes, jobs starting and ending, layers. An unexpected-transition event is the printer doing something carbonctl's table does not hold.",
+        "operationId": "list_events",
+        "parameters": [
+          {
+            "description": "Only records with a sequence above this.",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "Only records with a sequence above this.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only records of this job.",
+            "explode": false,
+            "in": "query",
+            "name": "task_id",
+            "schema": {
+              "description": "Only records of this job.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "At most this many records; 0 is the most the server gives.",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "At most this many records; 0 is the most the server gives.",
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Take the last records that match instead of the first. They still come oldest first.",
+            "explode": false,
+            "in": "query",
+            "name": "newest",
+            "schema": {
+              "description": "Take the last records that match instead of the first. They still come oldest first.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the events carbonctl recorded",
+        "tags": [
+          "reading"
+        ]
+      }
+    },
+    "/events/stream": {
+      "get": {
+        "description": "Sends a status event now and after every status the printer sends, and a record event for each event carbonctl stores, with its sequence as the event's id. A client that falls too far behind is disconnected and reconnects with the last id it got.",
+        "operationId": "stream_events",
+        "parameters": [
+          {
+            "description": "First send the stored records with a sequence above this. 0 sends none of the past.",
+            "explode": false,
+            "in": "query",
+            "name": "after",
+            "schema": {
+              "description": "First send the stored records with a sequence above this. 0 sends none of the past.",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "What a browser sends when it reconnects: the sequence of the last record it got.",
+            "in": "header",
+            "name": "Last-Event-ID",
+            "schema": {
+              "description": "What a browser sends when it reconnects: the sequence of the last record it got.",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each oneOf object in the array represents one possible Server Sent Events (SSE) message, serialized as UTF-8 text according to the SSE specification.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/Record"
+                          },
+                          "event": {
+                            "const": "record",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event record",
+                        "type": "object"
+                      },
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/Status"
+                          },
+                          "event": {
+                            "const": "status",
+                            "description": "The event name.",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The event ID.",
+                            "oneOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "retry": {
+                            "description": "The retry time in milliseconds.",
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "data",
+                          "event"
+                        ],
+                        "title": "Event status",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "title": "Server Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Follow the printer as it changes (server-sent events)",
+        "tags": [
+          "reading"
+        ]
+      }
+    },
+    "/jobs": {
+      "get": {
+        "description": "Each print carbonctl watched, as it last stood, oldest first. The printer's own history is a separate list.",
+        "operationId": "list_jobs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the jobs carbonctl recorded",
+        "tags": [
+          "reading"
+        ]
+      }
+    },
+    "/print/pause": {
+      "post": {
+        "description": "The printer finishes its move, parks and keeps its temperatures. The phase goes pausing, then paused.",
+        "operationId": "pause",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Pause the print",
+        "tags": [
+          "print"
+        ]
+      }
+    },
+    "/print/resume": {
+      "post": {
+        "description": "The phase goes resuming, then printing.",
+        "operationId": "resume",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Resume the paused print",
+        "tags": [
+          "print"
+        ]
+      }
+    },
+    "/print/stop": {
+      "post": {
+        "description": "The job ends as stopped and cannot be resumed.",
+        "operationId": "stop",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop the print for good",
+        "tags": [
+          "print"
+        ]
+      }
+    },
+    "/printer": {
+      "get": {
+        "operationId": "get_printer",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Printer"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read what the printer says of itself: name, firmware, storage, camera",
+        "tags": [
+          "reading"
+        ]
+      }
+    },
+    "/status": {
+      "get": {
+        "description": "The status as the printer last sent it, with carbonctl's reading of it (the phase and the job). Check age_seconds and is_connected before trusting it.",
+        "operationId": "get_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Read the printer's status",
+        "tags": [
+          "reading"
+        ]
+      }
+    }
+  }
+}

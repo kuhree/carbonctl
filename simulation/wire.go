@@ -29,7 +29,10 @@ func (printer *Printer) Handle(frame []byte) [][]byte {
 		return [][]byte{[]byte(HeartbeatReply)}
 	}
 	request, err := sdcp.DecodeRequest(frame)
-	if err != nil || request.MainboardID != MainboardID || printer.faults[FaultNoReply] {
+	// A request for another mainboard is ignored; one that names none is
+	// answered, as the real printer answers its own page (seen 2026-12-12).
+	isForThisPrinter := request.MainboardID == "" || request.MainboardID == MainboardID
+	if err != nil || !isForThisPrinter || printer.faults[FaultNoReply] {
 		return nil
 	}
 	response := sdcp.Response{MainboardID: MainboardID, RequestID: request.RequestID, Command: request.Command}

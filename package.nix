@@ -2,9 +2,9 @@
   buildGoModule,
   lib,
 }:
-buildGoModule {
+buildGoModule rec {
   pname = "carbonctl";
-  version = "0.1.0";
+  version = "0.2.0";
 
   # Go sources and the module files only, so editing this package's README,
   # its NixOS module or its module tests does not rebuild the binary — and
@@ -16,14 +16,14 @@ buildGoModule {
       ./go.sum
       (lib.fileset.fileFilter (file: file.hasExt "go") ./.)
       ./sdcp/testdata
+      ./api/openapi.json
     ];
   };
-  vendorHash = "sha256-etTEEitb5UXpfXU7o7Kut5sOTiDBKyeeouarUsfIjiw=";
+  vendorHash = "sha256-1dk80Phue6VpErlt5fbqq0u6QgJT5nSYKIVBwZhBs3Q=";
 
   subPackages = [ "cmd/carbonctl" ];
 
-  # Nonempty subPackages narrows getGoDirs test to cmd/carbonctl only.
-  # Internal packages still need to run in the package check phase.
+  # Nonempty subPackages narrows the tests to cmd/carbonctl; run them all.
   checkPhase = ''
     runHook preCheck
     go test ./...
@@ -33,10 +33,11 @@ buildGoModule {
   ldflags = [
     "-s"
     "-w"
+    "-X main.version=${version}"
   ];
 
   meta = {
-    description = "Local MCP bridge for an OpenCentauri printer";
+    description = "Server that owns an Elegoo Centauri Carbon, with an HTTP API, MCP and a command line";
     mainProgram = "carbonctl";
     license = lib.licenses.mit;
     platforms = lib.platforms.linux;

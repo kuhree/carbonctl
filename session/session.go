@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
-	"strconv"
 	"sync"
 	"time"
 
@@ -31,10 +29,6 @@ const heartbeat = "ping"
 type Config struct {
 	// URL is the printer's websocket, such as ws://192.0.2.10:3030/websocket.
 	URL string
-	// MainboardID names the printer in every request. When empty, Discover
-	// finds it before each connection.
-	MainboardID string
-	Discover    func(ctx context.Context) (string, error)
 	// OnMessage gets every message the printer sends, in order, with the
 	// time it arrived. OnDisconnect is told when the connection ends. Both
 	// run on the session's reading goroutine and must not block.
@@ -205,7 +199,7 @@ func (session *Session) forget(requestID string) {
 
 // serve is one connection, from dialing to its end.
 func (session *Session) serve(ctx context.Context) (wasConnected bool, err error) {
-	connection, mainboardID, err := session.dial(ctx)
+	connection, err := session.dial(ctx)
 	if err != nil {
 		session.instruments.connections.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", "failed")))
 		return false, err
@@ -213,9 +207,9 @@ func (session *Session) serve(ctx context.Context) (wasConnected bool, err error
 	session.instruments.connections.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", "opened")))
 	session.instruments.connected.Add(ctx, 1)
 	session.mutex.Lock()
-	session.connection, session.mainboardID = connection, mainboardID
+	session.connection, session.mainboardID = connection, ""
 	session.mutex.Unlock()
-	session.config.Logger.InfoContext(ctx, "connected to the printer", "mainboard_id", mainboardID)
+	session.config.Logger.InfoContext(ctx, "connected to the printer")
 
 	connectionContext, cancel := context.WithCancel(ctx)
 	var helpers sync.WaitGroup
@@ -240,26 +234,31 @@ func (session *Session) serve(ctx context.Context) (wasConnected bool, err error
 	return true, err
 }
 
-func (session *Session) dial(ctx context.Context) (*websocket.Conn, string, error) {
+func (session *Session) dial(ctx context.Context) (*websocket.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, session.config.Limits.DialTimeout)
 	defer cancel()
-	mainboardID := session.config.MainboardID
-	if mainboardID == "" {
-		if session.config.Discover == nil {
-			return nil, "", errors.New("session: no mainboard identity and no way to discover it")
-		}
-		var err error
-		if mainboardID, err = session.config.Discover(ctx); err != nil {
-			return nil, "", fmt.Errorf("session: discovery: %w", err)
-		}
-	}
 	dialer := websocket.Dialer{HandshakeTimeout: session.config.Limits.DialTimeout}
 	connection, _, err := dialer.DialContext(ctx, session.config.URL, nil)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	connection.SetReadLimit(session.config.Limits.MessageMaximumBytes)
-	return connection, mainboardID, nil
+	return connection, nil
+}
+
+// learn keeps the mainboard identity the printer gives in its answers. The
+// first requests of a connection name no mainboard; the printer answers
+// them all the same, and from then on the session names it.
+func (session *Session) learn(ctx context.Context, mainboardID string) {
+	session.mutex.Lock()
+	known := session.mainboardID
+	if known == "" {
+		session.mainboardID = mainboardID
+	}
+	session.mutex.Unlock()
+	if known == "" && mainboardID != "" {
+		session.config.Logger.InfoContext(ctx, "the printer named its mainboard", "mainboard_id", mainboardID)
+	}
 }
 
 func (session *Session) read(ctx context.Context, connection *websocket.Conn) error {
@@ -282,6 +281,7 @@ func (session *Session) read(ctx context.Context, connection *websocket.Conn) er
 			continue
 		}
 		if response, isResponse := message.(sdcp.Response); isResponse {
+			session.learn(ctx, response.MainboardID)
 			session.deliver(response)
 		}
 		session.config.OnMessage(at, message)
@@ -329,28 +329,4 @@ func randomID() string {
 		panic("session: the system has no randomness: " + err.Error())
 	}
 	return hex.EncodeToString(value)
-}
-
-// Discover asks the printer at the address for its mainboard identity over
-// UDP, as the protocol's discovery does.
-func Discover(ctx context.Context, address string) (sdcp.Discovery, error) {
-	connection, err := (&net.Dialer{}).DialContext(ctx, "udp", net.JoinHostPort(address, strconv.Itoa(sdcp.DiscoveryPort)))
-	if err != nil {
-		return sdcp.Discovery{}, err
-	}
-	defer connection.Close()
-	if deadline, ok := ctx.Deadline(); ok {
-		if err := connection.SetDeadline(deadline); err != nil {
-			return sdcp.Discovery{}, err
-		}
-	}
-	if _, err := connection.Write([]byte(sdcp.DiscoveryProbe)); err != nil {
-		return sdcp.Discovery{}, err
-	}
-	datagram := make([]byte, 2048)
-	count, err := connection.Read(datagram)
-	if err != nil {
-		return sdcp.Discovery{}, err
-	}
-	return sdcp.DecodeDiscovery(datagram[:count])
 }
