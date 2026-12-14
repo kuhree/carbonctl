@@ -6,31 +6,34 @@ import (
 
 	"git.kuhree.com/kuhree.com/carbonctl/printer"
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
+	"git.kuhree.com/kuhree.com/carbonctl/session"
 )
 
 // Status is the printer's state in the API's own words: every number has
 // its unit in its name, and the phase is carbonctl's reading of the
 // printer's codes.
 type Status struct {
-	IsConnected      bool          `json:"is_connected" doc:"Whether carbonctl's connection to the printer is up."`
-	ObservedAt       time.Time     `json:"observed_at" doc:"When the printer last sent its status."`
-	AgeSeconds       float64       `json:"age_seconds" doc:"How old that status is."`
-	Phase            printer.Phase `json:"phase" doc:"What the printer is doing: unknown, idle, busy, preparing, printing, feeding, pausing, paused, resuming, stopping, stopped, complete or failed."`
-	Job              *printer.Job  `json:"job,omitempty" doc:"The job underway, or the last one carbonctl saw."`
-	MachineStates    []int         `json:"machine_states" doc:"The printer's own machine state codes (SDCP CurrentStatus)."`
-	PrintStatus      int           `json:"print_status" doc:"The printer's own print status code (SDCP PrintInfo.Status)."`
-	ErrorNumber      int           `json:"error_number" doc:"The printer's error code for the print, 0 when it has none."`
-	ElapsedSeconds   int           `json:"elapsed_seconds"`
-	TotalSeconds     int           `json:"total_seconds" doc:"The printer's estimate for the whole print."`
-	RemainingSeconds int           `json:"remaining_seconds"`
-	SpeedPercent     int           `json:"speed_percent"`
-	Temperatures     Temperatures  `json:"temperatures"`
-	FansPercent      Fans          `json:"fans_percent"`
-	Position         Position      `json:"position_millimetres"`
-	ZOffset          float64       `json:"z_offset_millimetres"`
-	IsLightOn        bool          `json:"is_light_on"`
-	HasFeeder        bool          `json:"has_feeder" doc:"Whether the filament feeder (CANVAS) is connected."`
-	IsTimeLapseOn    bool          `json:"is_time_lapse_on"`
+	IsConnected      bool                     `json:"is_connected" doc:"Whether carbonctl's connection to the printer is up."`
+	DisconnectReason session.DisconnectReason `json:"disconnect_reason,omitempty" enum:"program-not-listening,unreachable,dropped,other" doc:"Why the connection is down. program-not-listening: the printer is on the network and refuses the connection, so its own program is not running. unreachable: no answer, so the printer is off or off the network. dropped: the connection just ended and the next attempt has not finished. other: read disconnect_error."`
+	DisconnectError  string                   `json:"disconnect_error,omitempty" doc:"The last connection error's own text."`
+	ObservedAt       time.Time                `json:"observed_at" doc:"When the printer last sent its status."`
+	AgeSeconds       float64                  `json:"age_seconds" doc:"How old that status is."`
+	Phase            printer.Phase            `json:"phase" doc:"What the printer is doing: unknown, idle, busy, preparing, printing, feeding, pausing, paused, resuming, stopping, stopped, complete or failed."`
+	Job              *printer.Job             `json:"job,omitempty" doc:"The job underway, or the last one carbonctl saw."`
+	MachineStates    []int                    `json:"machine_states" doc:"The printer's own machine state codes (SDCP CurrentStatus)."`
+	PrintStatus      int                      `json:"print_status" doc:"The printer's own print status code (SDCP PrintInfo.Status)."`
+	ErrorNumber      int                      `json:"error_number" doc:"The printer's error code for the print, 0 when it has none."`
+	ElapsedSeconds   int                      `json:"elapsed_seconds"`
+	TotalSeconds     int                      `json:"total_seconds" doc:"The printer's estimate for the whole print."`
+	RemainingSeconds int                      `json:"remaining_seconds"`
+	SpeedPercent     int                      `json:"speed_percent"`
+	Temperatures     Temperatures             `json:"temperatures"`
+	FansPercent      Fans                     `json:"fans_percent"`
+	Position         Position                 `json:"position_millimetres"`
+	ZOffset          float64                  `json:"z_offset_millimetres"`
+	IsLightOn        bool                     `json:"is_light_on"`
+	HasFeeder        bool                     `json:"has_feeder" doc:"Whether the filament feeder (CANVAS) is connected."`
+	IsTimeLapseOn    bool                     `json:"is_time_lapse_on"`
 }
 
 type Temperatures struct {
@@ -97,6 +100,17 @@ func statusOf(state printer.State, now time.Time) Status {
 		view.Job = &job
 	}
 	return view
+}
+
+// withDisconnection adds why the connection is down, from the session's last
+// error. A connected status and a nil error are left as they are.
+func withDisconnection(status Status, lastError error) Status {
+	if status.IsConnected || lastError == nil {
+		return status
+	}
+	status.DisconnectReason = session.ReasonOf(lastError)
+	status.DisconnectError = lastError.Error()
+	return status
 }
 
 // Printer is what the printer says of itself.

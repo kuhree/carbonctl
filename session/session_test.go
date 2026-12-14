@@ -42,6 +42,7 @@ type received struct {
 	mutex       sync.Mutex
 	messages    []sdcp.Message
 	disconnects int
+	reasons     []DisconnectReason
 }
 
 func (received *received) hasAttributes() bool {
@@ -91,6 +92,7 @@ func start(t *testing.T, printer *simulation.Printer) *fixture {
 		OnDisconnect: func(time.Time) {
 			fixture.received.mutex.Lock()
 			fixture.received.disconnects++
+			fixture.received.reasons = append(fixture.received.reasons, ReasonOf(fixture.session.LastError()))
 			fixture.received.mutex.Unlock()
 		},
 		Limits:         testLimits,
@@ -235,11 +237,20 @@ func TestADroppedConnectionFailsItsRequestsAndComesBack(t *testing.T) {
 		defer fixture.received.mutex.Unlock()
 		return fixture.received.disconnects == 1
 	})
+	fixture.received.mutex.Lock()
+	reasons := fixture.received.reasons
+	fixture.received.mutex.Unlock()
+	if len(reasons) != 1 || reasons[0] != DisconnectDropped {
+		t.Fatalf("the disconnect was told as %v", reasons)
+	}
 	fixture.host.With(func(printer *simulation.Printer) { *printer = *simulation.New(map[string]int{"part.gcode": 3}) })
 	eventually(t, "a request works again", func() bool {
 		_, err := fixture.session.Request(context.Background(), sdcp.CommandListFiles, nil)
 		return err == nil
 	})
+	if err := fixture.session.LastError(); err != nil {
+		t.Fatalf("a connected session keeps %v", err)
+	}
 }
 
 func TestRequestWithoutAConnectionFailsAtOnce(t *testing.T) {

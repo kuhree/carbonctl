@@ -772,6 +772,20 @@
             "format": "double",
             "type": "number"
           },
+          "disconnect_error": {
+            "description": "The last connection error's own text.",
+            "type": "string"
+          },
+          "disconnect_reason": {
+            "description": "Why the connection is down. program-not-listening: the printer is on the network and refuses the connection, so its own program is not running. unreachable: no answer, so the printer is off or off the network. dropped: the connection just ended and the next attempt has not finished. other: read disconnect_error.",
+            "enum": [
+              "program-not-listening",
+              "unreachable",
+              "dropped",
+              "other"
+            ],
+            "type": "string"
+          },
           "elapsed_seconds": {
             "format": "int64",
             "type": "integer"
