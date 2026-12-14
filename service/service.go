@@ -215,7 +215,7 @@ func (service *Service) Jobs(ctx context.Context) ([]printer.Job, error) {
 	if err != nil {
 		return nil, err
 	}
-	return store.Jobs(records), nil
+	return store.WithLiveJob(store.Jobs(records), service.State().Job), nil
 }
 
 func (service *Service) record(events []printer.Event) []store.Record {

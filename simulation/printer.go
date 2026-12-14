@@ -23,8 +23,11 @@ const (
 	FaultHangAfterStart
 	// FaultLateTask shows a started job's status at once and its task and
 	// filename only when preparation is over, as seen on 2026-12-12 (50
-	// seconds).
+	// seconds) and on 2026-12-14 (7.5 minutes, with bed leveling).
 	FaultLateTask
+	// FaultPreheatedAfterLastLayer reports "preheated" between the last
+	// layer and "complete", as seen on 2026-12-14 (96 seconds).
+	FaultPreheatedAfterLastLayer
 )
 
 var preparation = []sdcp.PrintStatus{
@@ -147,9 +150,15 @@ func (printer *Printer) Tick() {
 		print.CurrentLayer++
 		print.ElapsedSeconds += 30
 		print.Progress = float64(100 * print.CurrentLayer / print.TotalLayers)
-		if print.CurrentLayer >= print.TotalLayers {
+		switch {
+		case print.CurrentLayer < print.TotalLayers:
+		case printer.faults[FaultPreheatedAfterLastLayer]:
+			print.Status = sdcp.PrintPreheated
+		default:
 			printer.end(sdcp.PrintComplete)
 		}
+	case sdcp.PrintPreheated:
+		printer.end(sdcp.PrintComplete)
 	case sdcp.PrintPausing:
 		print.Status = sdcp.PrintPaused
 	case sdcp.PrintResuming:

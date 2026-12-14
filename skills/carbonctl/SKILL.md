@@ -25,7 +25,7 @@ List the operations from the live server and call only what it lists.
 
 1. `get_status` is the printer now. Trust `phase`, and only when `is_connected` is true and `age_seconds` is small. A false `is_connected` means the numbers are the last ones seen.
 2. `list_events` is what happened, oldest first; `--newest --limit 20` is the recent end. An `unexpected-transition` event is the printer doing something carbonctl did not expect: report it.
-3. `list_jobs` is every print carbonctl watched and how each ended.
+3. `list_jobs` is every print carbonctl watched and how each ended; the one underway is listed as it stands now.
 4. `get_snapshot` is one picture from the camera: an image over MCP, `--output chamber.jpg` on the command line. Look before you judge a print.
 5. `list_files` is what the printer can print; `get_history` is the printer's own record of past prints, newest first; `get_materials` is the filament in the feeder's trays.
 6. To watch a print, run `carbonctl wait` in the background instead of polling `get_status`. It prints one JSON line for each change and exits when the job ends; with no job underway it says so and exits at once.
@@ -34,7 +34,7 @@ List the operations from the live server and call only what it lists.
 
 1. Send the file: `carbonctl upload-file --name part.gcode --file ./part.gcode`. Uploading is on the command line and HTTP (`PUT /files/{name}`, the body is the file); it is not an MCP tool, because a tool call cannot carry a file.
 2. `start` with the `filename` that `list_files` shows, and only once the owner approved this print. Give `slots` to choose the feeder's tray for each colour, and `is_bed_leveling_on` when the bed should be leveled first.
-3. `start` answers once the printer shows the job at work (checking, homing, leveling, heating or printing), up to a minute. The answer can lack `job`: the printer names its task up to a minute after it begins. A refusal is the printer's own answer. A gateway timeout means the printer accepted the start and nothing began: read the status, ask the owner to look at the screen, and never start again blind.
+3. `start` answers once the printer shows the job at work (checking, homing, leveling, heating or printing), up to a minute. The answer can lack `job`: the printer names its task when preparation ends, 50 seconds after the start without bed leveling and 7.5 minutes with it. Until then the phase alone says a start is at work, and the job's `started_at` will be the moment the printer named it, which is also when the printer's own history says it began. A refusal is the printer's own answer. A gateway timeout means the printer accepted the start and nothing began: read the status, ask the owner to look at the screen, and never start again blind.
 4. Run `carbonctl wait` and report each line that matters.
 
 ## Act

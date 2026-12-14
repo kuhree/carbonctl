@@ -228,3 +228,23 @@ func FuzzDecodeLine(f *testing.F) {
 		}
 	})
 }
+
+func TestTheJobUnderwayIsListedAsItStandsNow(t *testing.T) {
+	ended := printer.Job{TaskID: "a", Outcome: printer.OutcomeComplete, Progress: 100}
+	recorded := printer.Job{TaskID: "b", CurrentLayer: 1}
+	live := printer.Job{TaskID: "b", CurrentLayer: 1, Progress: 6}
+	jobs := []printer.Job{ended, recorded}
+
+	if got := WithLiveJob(jobs, live); got[0] != ended || got[1] != live || jobs[1] != recorded {
+		t.Fatalf("the live job did not replace its entry alone: %+v, given %+v", got, jobs)
+	}
+	if got := WithLiveJob(jobs, printer.Job{TaskID: "c", Progress: 1}); len(got) != 2 || got[1] != recorded {
+		t.Fatalf("a job the records do not hold was listed: %+v", got)
+	}
+	if got := WithLiveJob([]printer.Job{ended}, printer.Job{TaskID: "a", Progress: 50}); got[0] != ended {
+		t.Fatalf("an ended job was overwritten: %+v", got)
+	}
+	if got := WithLiveJob(jobs, printer.Job{}); got[1] != recorded {
+		t.Fatalf("no live job changed the list: %+v", got)
+	}
+}

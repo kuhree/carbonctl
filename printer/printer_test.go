@@ -42,6 +42,7 @@ func TestPhaseOf(t *testing.T) {
 			Print:         sdcp.PrintInfo{Status: sdcp.PrintPrinting, ErrorNumber: 2},
 		}, PhaseFailed},
 		{"file transfer", sdcp.Status{MachineStates: []sdcp.MachineState{sdcp.MachineFileTransfer}}, PhaseBusy},
+		{"the machine stopped, as after a file transfer", sdcp.Status{MachineStates: []sdcp.MachineState{sdcp.MachineStopped}}, PhaseStopped},
 		{"a print status no list has", printStatus(99, "a"), PhaseUnknown},
 		{"a machine state no list has", sdcp.Status{MachineStates: []sdcp.MachineState{99}}, PhaseUnknown},
 		{"no machine state", sdcp.Status{}, PhaseUnknown},
@@ -359,6 +360,9 @@ func TestRandomHistories(t *testing.T) {
 		t.Run(fmt.Sprintf("seed-%d", seed), func(t *testing.T) {
 			random := rand.New(rand.NewSource(seed))
 			model := simulation.New(map[string]int{"small.gcode": 2, "large.gcode": 40})
+			if seed%2 == 0 {
+				model.Inject(simulation.FaultPreheatedAfterLastLayer)
+			}
 			if seed%7 == 0 {
 				model.Inject(simulation.FaultHangAfterStart)
 			}
@@ -487,5 +491,60 @@ func TestAJobWhoseTaskGoesWithItsLastStatusEndsAsThatStatusSays(t *testing.T) {
 	lost, _ := Observe(state, epoch.Add(time.Second), gone)
 	if lost.Job.Outcome != OutcomeLost {
 		t.Fatalf("a job that vanished gave %+v", lost.Job)
+	}
+}
+
+func TestPreheatedIsPreparationBeforeTheFirstLayerAndPrintingAfterTheLast(t *testing.T) {
+	preheated := func(currentLayer, totalLayers int) sdcp.Status {
+		status := printStatus(sdcp.PrintPreheated, "a")
+		status.Print.CurrentLayer, status.Print.TotalLayers = currentLayer, totalLayers
+		return status
+	}
+	cases := []struct {
+		name   string
+		status sdcp.Status
+		want   Phase
+	}{
+		{"before the task is named", preheated(0, 0), PhasePreparing},
+		{"before the first layer", preheated(0, 21), PhasePreparing},
+		{"after the last layer, as on 2026-12-14", preheated(21, 21), PhasePrinting},
+	}
+	for _, test := range cases {
+		if got := PhaseOf(test.status); got != test.want {
+			t.Errorf("%s: got %s, want %s", test.name, got, test.want)
+		}
+	}
+}
+
+func TestAPrintThatReportsPreheatedAfterItsLastLayerEndsWithoutSurprise(t *testing.T) {
+	model := simulation.New(map[string]int{"part.gcode": 3})
+	model.Inject(simulation.FaultPreheatedAfterLastLayer)
+	run := &run{now: epoch}
+	run.observe(model.Status())
+	model.Send(sdcp.CommandStartPrint, "part.gcode")
+	sawPreheatedAsPrinting := false
+	for step := 0; step < 20 && !run.state.Phase.Ended(); step++ {
+		run.observe(model.Status())
+		if model.Status().Print.Status == sdcp.PrintPreheated && run.state.Phase == PhasePrinting {
+			sawPreheatedAsPrinting = true
+		}
+		model.Tick()
+	}
+	run.observe(model.Status())
+	if !sawPreheatedAsPrinting || run.state.Job.Outcome != OutcomeComplete || run.count(EventUnexpectedTransition) != 0 {
+		t.Fatalf("saw preheated as printing: %v, job %+v, events %+v", sawPreheatedAsPrinting, run.state.Job, run.events)
+	}
+}
+
+func TestTheMachineStoppedAfterAFileTransferIsNotUnexpected(t *testing.T) {
+	machine := func(state sdcp.MachineState) sdcp.Status {
+		return sdcp.Status{MachineStates: []sdcp.MachineState{state}}
+	}
+	run := &run{now: epoch}
+	for _, state := range []sdcp.MachineState{sdcp.MachineIdle, sdcp.MachineFileTransfer, sdcp.MachineStopped, sdcp.MachineIdle} {
+		run.observe(machine(state))
+	}
+	if run.count(EventUnexpectedTransition) != 0 || run.state.Phase != PhaseIdle || run.state.Job.Exists() {
+		t.Fatalf("got %s, %+v", run.state.Phase, run.events)
 	}
 }

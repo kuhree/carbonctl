@@ -57,9 +57,16 @@ var phaseOfPrintStatus = map[sdcp.PrintStatus]Phase{
 
 // PhaseOf reads one status. A print error wins over everything; then the
 // print's own status; and when the print is idle, the machine's state.
+//
+// After its last layer the printer reports "preheated" until it reports
+// "complete" (seen for 96 seconds on 2026-12-14): with every layer done that
+// status is the end of the print, not preparation.
 func PhaseOf(status sdcp.Status) Phase {
 	if status.Print.ErrorNumber != 0 {
 		return PhaseFailed
+	}
+	if status.Print.Status == sdcp.PrintPreheated && hasPrintedEveryLayer(status.Print) {
+		return PhasePrinting
 	}
 	if status.Print.Status != sdcp.PrintIdle {
 		if phase, ok := phaseOfPrintStatus[status.Print.Status]; ok {
@@ -92,9 +99,12 @@ func PhaseOf(status sdcp.Status) Phase {
 // expectedNext is the phases each phase is expected to lead to. The printer
 // is the truth: a change outside this table is followed and reported as
 // unexpected, never refused. The unknown phase is expected from and to all.
+//
+// Busy leads to stopped because the printer reports its machine as stopped
+// for under a second after a file transfer (seen on 2026-12-14).
 var expectedNext = map[Phase][]Phase{
 	PhaseIdle:      {PhaseBusy, PhasePreparing, PhasePrinting, PhaseFeeding},
-	PhaseBusy:      {PhaseIdle, PhasePreparing, PhaseFeeding, PhaseFailed},
+	PhaseBusy:      {PhaseIdle, PhasePreparing, PhaseFeeding, PhaseStopped, PhaseFailed},
 	PhasePreparing: {PhaseIdle, PhasePrinting, PhaseFeeding, PhasePausing, PhasePaused, PhaseStopping, PhaseStopped, PhaseFailed},
 	PhasePrinting:  {PhaseFeeding, PhasePausing, PhasePaused, PhaseStopping, PhaseStopped, PhaseComplete, PhaseFailed},
 	PhaseFeeding:   {PhaseIdle, PhasePreparing, PhasePrinting, PhasePaused, PhaseStopping, PhaseFailed},
@@ -105,6 +115,10 @@ var expectedNext = map[Phase][]Phase{
 	PhaseStopped:   {PhaseIdle, PhaseBusy, PhasePreparing, PhaseFeeding},
 	PhaseComplete:  {PhaseIdle, PhaseBusy, PhasePreparing, PhaseFeeding},
 	PhaseFailed:    {PhaseIdle, PhaseBusy, PhasePreparing, PhasePaused, PhaseStopping, PhaseStopped},
+}
+
+func hasPrintedEveryLayer(print sdcp.PrintInfo) bool {
+	return print.TotalLayers > 0 && print.CurrentLayer >= print.TotalLayers
 }
 
 func Expected(from, to Phase) bool {

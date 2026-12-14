@@ -19,7 +19,7 @@ Act on this printer through carbonctl only; load that skill to reach it.
 |---|---|---|
 | idle | nothing is running | a print can be started |
 | preparing | a job is checking its file, homing, leveling or heating | pause, or stop with the owner's word |
-| printing | layers are going down | pause, or stop with the owner's word |
+| printing | layers are going down, or the last one is down and the printer is finishing: it stays at 95 % for about a minute and a half before `complete` | pause, or stop with the owner's word |
 | feeding | the feeder is loading or unloading filament mid-job | wait |
 | pausing, resuming, stopping | a command was accepted and is not finished | wait, then read again |
 | paused | the job is held | resume, or stop with the owner's word |
@@ -28,6 +28,8 @@ Act on this printer through carbonctl only; load that skill to reach it.
 | unknown | carbonctl has not heard from the printer, or does not know the code | send nothing; report the codes |
 
 A filename, a layer count or a progress figure can remain after a job ends. The phase says whether it is running.
+
+After a file transfer the phase reads `stopped` for under a second and then `idle`: that is the printer's word for the transfer's end, and no job stopped. A job's end is a `job-ended` event.
 
 `failed` comes with `error_number`: report it.
 
