@@ -67,6 +67,7 @@ func newInstruments(provider metric.MeterProvider, service *Service) (instrument
 	layer := gauge("carbonctl.printer.job.layer", "{layer}", "Layers of the active job, current and total.")
 	fan := gauge("carbonctl.printer.fan.speed", "%", "Fan speeds, by fan.")
 	statusAge := gauge("carbonctl.printer.status.age", "s", "Age of the last status.")
+	underway := gauge("carbonctl.printer.job.underway", "1", "1 from a job's start to its end, whether or not the printer is connected.")
 	if err != nil {
 		return result, err
 	}
@@ -83,6 +84,9 @@ func newInstruments(provider metric.MeterProvider, service *Service) (instrument
 			observer.ObserveFloat64(phase, boolean(state.Connected && known == state.Phase), labelled("phase", string(known)))
 		}
 		observer.ObserveFloat64(connected, boolean(state.Connected))
+		// The job is kept through a disconnection, so this one gauge holds
+		// while every other reading of the printer stops.
+		observer.ObserveFloat64(underway, boolean(state.Job.Active()))
 		if !state.Connected {
 			return nil
 		}
@@ -102,7 +106,7 @@ func newInstruments(provider metric.MeterProvider, service *Service) (instrument
 			observer.ObserveFloat64(layer, float64(state.Job.TotalLayers), labelled("kind", "total"))
 		}
 		return nil
-	}, temperature, phase, connected, progress, layer, fan, statusAge)
+	}, temperature, phase, connected, underway, progress, layer, fan, statusAge)
 	return result, err
 }
 

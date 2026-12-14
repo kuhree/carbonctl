@@ -1,6 +1,8 @@
 package simulation
 
 import (
+	"bytes"
+	"image/jpeg"
 	"testing"
 	"time"
 
@@ -75,5 +77,15 @@ func TestARequestThatNamesNoMainboardIsAnsweredAndOneForAnotherIsNot(t *testing.
 	}
 	if answers := printer.Handle(frame("another")); answers != nil {
 		t.Fatalf("a request for another mainboard got %d frames", len(answers))
+	}
+}
+
+func TestTheCameraFrameIsAPictureABrowserCanDraw(t *testing.T) {
+	picture, err := jpeg.Decode(bytes.NewReader(Frame))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size := picture.Bounds().Size(); size.X != frameWidth || size.Y != frameHeight {
+		t.Fatalf("the frame is %v", size)
 	}
 }
