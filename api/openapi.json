@@ -715,7 +715,7 @@
         "properties": {
           "job": {
             "$ref": "#/components/schemas/Job",
-            "description": "The job, once the printer has named it. A start can be at work for a minute before it has one."
+            "description": "The job, once the printer has named it. The printer names it when preparation ends, minutes after the start when the bed is leveled first."
           },
           "phase": {
             "type": "string"

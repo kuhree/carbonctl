@@ -82,6 +82,23 @@ func Jobs(records []Record) []printer.Job {
 	return jobs
 }
 
+// WithLiveJob is the jobs with the one still underway as it stands now. The
+// records hold a job as of its last event, and a job has no event between
+// two layers, so its progress there is as old as its layer.
+func WithLiveJob(jobs []printer.Job, live printer.Job) []printer.Job {
+	if !live.Active() {
+		return jobs
+	}
+	current := make([]printer.Job, len(jobs))
+	copy(current, jobs)
+	for index, job := range current {
+		if job.TaskID == live.TaskID && job.Active() {
+			current[index] = live
+		}
+	}
+	return current
+}
+
 // EncodeLine writes a record as one line of JSON, without the line's end.
 func EncodeLine(record Record) ([]byte, error) {
 	return json.Marshal(record)

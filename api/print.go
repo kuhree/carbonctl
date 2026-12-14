@@ -28,7 +28,7 @@ type slotInput struct {
 type startOutput struct {
 	Body struct {
 		Phase printer.Phase `json:"phase"`
-		Job   *printer.Job  `json:"job,omitempty" doc:"The job, once the printer has named it. A start can be at work for a minute before it has one."`
+		Job   *printer.Job  `json:"job,omitempty" doc:"The job, once the printer has named it. The printer names it when preparation ends, minutes after the start when the bed is leveled first."`
 	}
 }
 
