@@ -548,3 +548,23 @@ func TestTheMachineStoppedAfterAFileTransferIsNotUnexpected(t *testing.T) {
 		t.Fatalf("got %s, %+v", run.state.Phase, run.events)
 	}
 }
+
+func TestTransitionsSeenOnThePrinterAreExpected(t *testing.T) {
+	cases := []struct {
+		name     string
+		from, to Phase
+	}{
+		{"the machine stopped after a file transfer", PhaseBusy, PhaseStopped},
+		{"a finished print dismissed on the screen", PhaseComplete, PhaseStopping},
+		{"the stop that follows the dismissal", PhaseStopping, PhaseStopped},
+		{"the printer idle again", PhaseStopped, PhaseIdle},
+	}
+	for _, test := range cases {
+		if !Expected(test.from, test.to) {
+			t.Errorf("%s: %s to %s is not expected", test.name, test.from, test.to)
+		}
+	}
+	if Expected(PhaseComplete, PhasePrinting) {
+		t.Error("complete to printing is expected: a print begins by preparing")
+	}
+}

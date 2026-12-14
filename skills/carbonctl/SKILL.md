@@ -24,7 +24,7 @@ List the operations from the live server and call only what it lists.
 ## Read
 
 1. `get_status` is the printer now. Trust `phase`, and only when `is_connected` is true and `age_seconds` is small. A false `is_connected` means the numbers are the last ones seen. `disconnect_reason` then says why: `program-not-listening` is the printer on the network with its own program down (the owner restarts the printer), `unreachable` is the printer off or off the network, `dropped` is a connection that just ended, so read again.
-2. `list_events` is what happened, oldest first; `--newest --limit 20` is the recent end. An `unexpected-transition` event is the printer doing something carbonctl did not expect: report it.
+2. `list_events` is what happened, oldest first; `--newest --limit 20` is the recent end. An `unexpected-transition` event is the printer doing something carbonctl did not expect: report it. A finished print dismissed on the printer's screen reads `complete`, `stopping`, `stopped`, `idle`, and is expected.
 3. `list_jobs` is every print carbonctl watched and how each ended; the one underway is listed as it stands now.
 4. `get_snapshot` is one picture from the camera: an image over MCP, `--output chamber.jpg` on the command line. Look before you judge a print.
 5. `list_files` is what the printer can print; `get_history` is the printer's own record of past prints, newest first; `get_materials` is the filament in the feeder's trays: a tray's `state` is `loaded` (it holds filament), `in-use` (its filament is in the nozzle) or `not-loaded`. A tray keeps the name of its last filament when it holds none, so read the state, not the name.
