@@ -291,3 +291,21 @@ func TestAStatusReadDuringAPrintDecodes(t *testing.T) {
 		t.Fatalf("got %+v", print)
 	}
 }
+
+func TestResponseMaterials(t *testing.T) {
+	materials, err := decodeAs[Response](t, "response_materials.json").Materials()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if materials.ActiveFeederID != 0 || materials.ActiveTrayID != 1 || !materials.AutoRefill || len(materials.Feeders) != 1 {
+		t.Fatalf("got %+v", materials)
+	}
+	feeder := materials.Feeders[0]
+	want := Tray{
+		ID: 1, Status: TrayInUse, FilamentType: "PLA", FilamentName: "PLA Basic", Brand: "Generic", Color: "#FFFFFF",
+		NozzleMinimumTemperature: 190, NozzleMaximumTemperature: 230,
+	}
+	if !feeder.Connected || len(feeder.Trays) != 4 || feeder.Trays[1] != want || feeder.Trays[0].Status != TrayNotLoaded {
+		t.Fatalf("got %+v", feeder)
+	}
+}

@@ -125,3 +125,47 @@ func (response Response) decode(command Command, target any) error {
 	}
 	return json.Unmarshal(response.Data, target)
 }
+
+// TrayStatus is a feeder tray's status. The printer's own page does not show
+// the feeder, so the values are as seen on 2026-12-14: 0 on trays not printed
+// from, 1 on the loaded tray while idle, 2 on it during and after a print.
+type TrayStatus int
+
+const (
+	TrayNotLoaded TrayStatus = 0
+	TrayLoaded    TrayStatus = 1
+	TrayInUse     TrayStatus = 2
+)
+
+// NoActiveTray is Materials.ActiveTrayID when no tray feeds the nozzle.
+const NoActiveTray = -1
+
+type Tray struct {
+	ID                       int        `json:"tray_id"`
+	Status                   TrayStatus `json:"status"`
+	FilamentType             string     `json:"filament_type"`
+	FilamentName             string     `json:"filament_name"`
+	Brand                    string     `json:"brand"`
+	Color                    string     `json:"filament_color"`
+	NozzleMinimumTemperature float64    `json:"min_nozzle_temp"`
+	NozzleMaximumTemperature float64    `json:"max_nozzle_temp"`
+}
+
+// Feeder is one CANVAS unit.
+type Feeder struct {
+	ID        int    `json:"canvas_id"`
+	Connected Flag   `json:"connected"`
+	Trays     []Tray `json:"tray_list"`
+}
+
+type Materials struct {
+	ActiveFeederID int      `json:"active_canvas_id"`
+	ActiveTrayID   int      `json:"active_tray_id"`
+	AutoRefill     Flag     `json:"auto_refill"`
+	Feeders        []Feeder `json:"canvas_list"`
+}
+
+func (response Response) Materials() (Materials, error) {
+	var materials Materials
+	return materials, response.decode(CommandMaterials, &materials)
+}

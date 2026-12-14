@@ -158,6 +158,12 @@ func TestTheCommandLineExplainsItself(t *testing.T) {
 	if err := run(context.Background(), []string{"help", "list-events"}, &output, io.Discard); err != nil || !strings.Contains(output.String(), "--task-id") {
 		t.Fatalf("got %q %v", output.String(), err)
 	}
+	for _, word := range []string{"--help", "-h"} {
+		output.Reset()
+		if err := run(context.Background(), []string{"start", word}, &output, io.Discard); err != nil || !strings.Contains(output.String(), "--filename") {
+			t.Fatalf("start %s gave %q %v", word, output.String(), err)
+		}
+	}
 	if err := run(context.Background(), []string{"levitate"}, &output, io.Discard); err == nil {
 		t.Fatal("an operation that does not exist was accepted")
 	}

@@ -63,10 +63,8 @@ func settingsOf(input *settingsInput, current sdcp.Status) (sdcp.SetStatus, bool
 	return parameters, isAnyAsked
 }
 
-type dataOutput struct {
-	Body struct {
-		Data any `json:"data" doc:"As the printer sent it."`
-	}
+type materialsOutput struct {
+	Body Materials
 }
 
 type powerLossInput struct {
@@ -108,12 +106,17 @@ func (api *API) registerMachine() {
 	huma.Register(api.huma, huma.Operation{
 		OperationID: "get_materials", Method: http.MethodGet, Path: "/materials", Tags: tags,
 		Summary:     "Read the filament in the feeder's trays",
-		Description: "Each tray's filament type, colour and temperatures, and which tray is active.",
-	}, func(ctx context.Context, _ *struct{}) (*dataOutput, error) {
+		Description: "Each tray's filament, its state and its nozzle temperatures, and which tray feeds the nozzle. A tray keeps the filament it was last set to when it holds none: read its state.",
+	}, func(ctx context.Context, _ *struct{}) (*materialsOutput, error) {
 		response, err := api.ask(ctx, sdcp.CommandMaterials, nil)
-		output := &dataOutput{}
-		output.Body.Data = resultOf(response).Data
-		return output, err
+		if err != nil {
+			return nil, err
+		}
+		materials, err := response.Materials()
+		if err != nil {
+			return nil, huma.Error502BadGateway(err.Error())
+		}
+		return &materialsOutput{Body: materialsOf(materials)}, nil
 	})
 	huma.Register(api.huma, huma.Operation{
 		OperationID: "answer_power_loss", Method: http.MethodPost, Path: "/machine/power-loss", Tags: tags,

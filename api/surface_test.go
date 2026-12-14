@@ -238,11 +238,12 @@ func TestAnAxisMovesOnlyWhileNoJobIsUnderway(t *testing.T) {
 
 func TestTheFeederAndThePowerLossAnswer(t *testing.T) {
 	fixture := startHosted(t, simulation.New(nil), 0)
-	var materials struct {
-		Data map[string]any `json:"data"`
-	}
-	if answer := fixture.call(http.MethodGet, "/materials", "", &materials); answer.Code != http.StatusOK || materials.Data["canvas_list"] == nil {
+	var materials Materials
+	if answer := fixture.call(http.MethodGet, "/materials", "", &materials); answer.Code != http.StatusOK || len(materials.Feeders) != 1 || len(materials.Feeders[0].Trays) != 2 {
 		t.Fatalf("answered %d %s", answer.Code, answer.Body)
+	}
+	if loaded := materials.Feeders[0].Trays[0]; loaded.State != "loaded" || loaded.IsActive || loaded.FilamentType != "PLA" || loaded.NozzleMaximumCelsius != 230 {
+		t.Fatalf("the loaded tray reads %+v", loaded)
 	}
 	if answer := fixture.call(http.MethodPost, "/machine/power-loss", `{"action":"resume"}`, nil); answer.Code != http.StatusOK {
 		t.Fatalf("answered %d %s", answer.Code, answer.Body)
