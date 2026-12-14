@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -132,14 +133,14 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 		Uploader:   upload.Uploader{BaseURL: config.uploadURL, HTTP: &http.Client{}, MeterProvider: otel.GetMeterProvider()},
 	})
 	mux := http.NewServeMux()
-	mux.Handle("/", printerAPI)
+	mux.Handle("/", otelhttp.RouteMiddleware(printerAPI))
 	mux.Handle("GET /{$}", web.Handler())
 	mux.Handle("GET "+web.AssetPrefix, web.Handler())
 	mux.Handle("/mcp", mcp.NewHandler(mcp.NewServer(version, operations, client.Client{
 		BaseURL: "http://carbonctl", HTTP: client.Through(printerAPI),
 	})))
 	server := &http.Server{
-		Handler:           otelhttp.NewHandler(mux, "carbonctl", otelhttp.WithSpanNameFormatter(spanName)),
+		Handler:           measured(mux),
 		ReadHeaderTimeout: headerTimeout,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
@@ -164,6 +165,24 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 	return err
 }
 
+// measured wraps the server's routes so each request's span and metrics carry
+// the route that answered it. The API's routes sit in a mux of their own
+// inside the outer one, and the outer pattern for all of them is "/": the
+// route middleware around each mux reports the innermost match.
+func measured(routes http.Handler, options ...otelhttp.Option) http.Handler {
+	options = append([]otelhttp.Option{otelhttp.WithSpanNameFormatter(spanName), otelhttp.WithRouteTracking()}, options...)
+	return otelhttp.NewHandler(otelhttp.RouteMiddleware(routes), "carbonctl", options...)
+}
+
+// spanName names a span by the route's pattern, which already begins with
+// the method, and by the method alone before a route has matched: a path
+// can hold a file's name, and a span's name should not.
 func spanName(_ string, request *http.Request) string {
-	return request.Method + " " + request.URL.Path
+	if request.Pattern == "" {
+		return request.Method
+	}
+	if strings.HasPrefix(request.Pattern, request.Method+" ") {
+		return request.Pattern
+	}
+	return request.Method + " " + request.Pattern
 }

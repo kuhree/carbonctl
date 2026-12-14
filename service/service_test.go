@@ -341,3 +341,26 @@ func TestStartPrintIsGuardedWhileAJobIsUnderway(t *testing.T) {
 		t.Fatalf("got %v, sent %v", err, fixture.Sent[sent:])
 	}
 }
+
+func TestTheJobUnderwayGaugeHoldsWhileThePrinterIsAway(t *testing.T) {
+	fixture := start(t, store.NewMemory(), simulation.New(map[string]int{"part.gcode": 3}))
+	if got := fixture.metric(t, "carbonctl.printer.job.underway", nil); got != 0 {
+		t.Fatalf("before a job the gauge is %v", got)
+	}
+	if _, err := fixture.service.Send(ctx, sdcp.CommandStartPrint, map[string]any{"Filename": "/local/part.gcode"}); err != nil {
+		t.Fatal(err)
+	}
+	for range 5 {
+		fixture.tick()
+	}
+	if !fixture.service.State().Job.Active() {
+		t.Fatal("no job after the start")
+	}
+	fixture.service.HandleDisconnect(epoch.Add(time.Minute))
+	if got := fixture.metric(t, "carbonctl.printer.job.underway", nil); got != 1 {
+		t.Fatalf("disconnected mid-job, the gauge is %v", got)
+	}
+	if got := fixture.metric(t, "carbonctl.printer.job.progress", nil); got != -1 {
+		t.Fatalf("disconnected, progress is still reported: %v", got)
+	}
+}

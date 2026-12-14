@@ -6,15 +6,42 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"path"
 	"strings"
 
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
 )
 
-// Frame is the JPEG the simulated camera shows: the smallest thing that
-// starts and ends as a JPEG does.
-var Frame = []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x00, 0xff, 0xd9}
+// Frame is the JPEG the simulated camera shows: a small grey picture with a
+// lighter bed across its lower half, so a browser can draw it and a
+// screenshot shows something where the camera goes.
+var Frame = drawFrame()
+
+const (
+	frameWidth  = 160
+	frameHeight = 120
+)
+
+func drawFrame() []byte {
+	picture := image.NewGray(image.Rect(0, 0, frameWidth, frameHeight))
+	for y := range frameHeight {
+		shade := color.Gray{Y: 0x30}
+		if y >= frameHeight/2 {
+			shade = color.Gray{Y: 0x90}
+		}
+		for x := range frameWidth {
+			picture.SetGray(x, y, shade)
+		}
+	}
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, picture, nil); err != nil {
+		panic(err) // a fixed picture into memory cannot fail to encode
+	}
+	return encoded.Bytes()
+}
 
 // FaultCorruptUpload makes the printer refuse an upload's last piece, as it
 // does when the file's MD5 does not match.
