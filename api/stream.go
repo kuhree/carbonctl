@@ -52,7 +52,7 @@ func (api *API) stream(ctx context.Context, input *streamInput, send sse.Sender)
 			}
 		}
 	}
-	if send(sse.Message{Data: statusOf(api.config.Source.State(), api.config.Now())}) != nil {
+	if send(sse.Message{Data: api.status(api.config.Source.State())}) != nil {
 		return
 	}
 	heartbeat := time.NewTicker(StreamHeartbeatInterval)
@@ -74,7 +74,7 @@ func (api *API) stream(ctx context.Context, input *streamInput, send sse.Sender)
 					return
 				}
 			}
-			if send(sse.Message{Data: statusOf(update.State, api.config.Now())}) != nil {
+			if send(sse.Message{Data: api.status(update.State)}) != nil {
 				return
 			}
 			heartbeat.Reset(StreamHeartbeatInterval)

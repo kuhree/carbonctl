@@ -43,7 +43,7 @@ func (api *API) registerReading() {
 		Summary:     "Read the printer's status",
 		Description: "The status as the printer last sent it, with carbonctl's reading of it (the phase and the job). Check age_seconds and is_connected before trusting it.",
 	}, func(context.Context, *struct{}) (*statusOutput, error) {
-		return &statusOutput{Body: statusOf(api.config.Source.State(), api.config.Now())}, nil
+		return &statusOutput{Body: api.status(api.config.Source.State())}, nil
 	})
 	huma.Register(api.huma, huma.Operation{
 		OperationID: "get_printer", Method: http.MethodGet, Path: "/printer", Tags: []string{"reading"},

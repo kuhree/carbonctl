@@ -45,6 +45,11 @@ type Source interface {
 	StartPrint(ctx context.Context, parameters sdcp.StartPrint) (printer.State, error)
 }
 
+// Connection is the session to the printer, asked why it is down.
+type Connection interface {
+	LastError() error
+}
+
 // Camera is the printer's camera.
 type Camera interface {
 	Snapshot(ctx context.Context) ([]byte, error)
@@ -57,10 +62,13 @@ type Uploader interface {
 }
 
 type Config struct {
-	Source   Source
-	Camera   Camera
-	Uploader Uploader
-	Now      func() time.Time
+	Source Source
+	// Connection may be nil: the status then gives no reason for a missing
+	// connection.
+	Connection Connection
+	Camera     Camera
+	Uploader   Uploader
+	Now        func() time.Time
 }
 
 type API struct {
@@ -165,4 +173,14 @@ func (api *API) sendAccepted(ctx context.Context, command sdcp.Command, paramete
 
 type commandOutput struct {
 	Body CommandResult
+}
+
+// status is the state as the API gives it, with the reason for a missing
+// connection when the session is known.
+func (api *API) status(state printer.State) Status {
+	status := statusOf(state, api.config.Now())
+	if api.config.Connection == nil {
+		return status
+	}
+	return withDisconnection(status, api.config.Connection.LastError())
 }

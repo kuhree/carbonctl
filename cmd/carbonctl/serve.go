@@ -126,9 +126,10 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 		return err
 	}
 	printerAPI := api.New(api.Config{
-		Source:   printerService,
-		Camera:   camera.Camera{Requester: printerService, HTTP: &http.Client{}, MeterProvider: otel.GetMeterProvider()},
-		Uploader: upload.Uploader{BaseURL: config.uploadURL, HTTP: &http.Client{}, MeterProvider: otel.GetMeterProvider()},
+		Source:     printerService,
+		Connection: printerSession,
+		Camera:     camera.Camera{Requester: printerService, HTTP: &http.Client{}, MeterProvider: otel.GetMeterProvider()},
+		Uploader:   upload.Uploader{BaseURL: config.uploadURL, HTTP: &http.Client{}, MeterProvider: otel.GetMeterProvider()},
 	})
 	mux := http.NewServeMux()
 	mux.Handle("/", printerAPI)

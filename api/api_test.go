@@ -10,11 +10,13 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -432,5 +434,29 @@ func TestRandomCallsNeverBreakTheAPI(t *testing.T) {
 				t.Fatalf("seed %d step %d: after %s %s the status is %+v", seed, step, request.method, request.path, status)
 			}
 		}
+	}
+}
+
+type lastError struct{ err error }
+
+func (connection lastError) LastError() error { return connection.err }
+
+func TestADisconnectedStatusSaysWhy(t *testing.T) {
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	printerService, err := service.New(context.Background(), service.Config{Store: store.NewMemory()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture := &fixture{t: t, api: New(Config{Source: printerService, Connection: lastError{refused}})}
+	var status Status
+	fixture.call(http.MethodGet, "/status", "", &status)
+	if status.IsConnected || status.DisconnectReason != session.DisconnectProgramNotListening || !strings.Contains(status.DisconnectError, "connection refused") {
+		t.Fatalf("got %+v", status)
+	}
+
+	connected := withDisconnection(Status{IsConnected: true}, refused)
+	unexplained := withDisconnection(Status{}, nil)
+	if connected.DisconnectReason != "" || unexplained.DisconnectReason != "" || unexplained.DisconnectError != "" {
+		t.Fatalf("a reason was given where there is none: %+v %+v", connected, unexplained)
 	}
 }

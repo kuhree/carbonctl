@@ -49,8 +49,11 @@ type Session struct {
 
 	writing sync.Mutex
 
-	mutex       sync.Mutex
-	connection  *websocket.Conn
+	mutex      sync.Mutex
+	connection *websocket.Conn
+	// lastError is the error the last connection ended with or could not be
+	// made with, nil while connected.
+	lastError   error
 	mainboardID string
 	pending     map[string]chan sdcp.Response
 }
@@ -94,6 +97,8 @@ func (session *Session) Run(ctx context.Context) {
 		}
 		if wasConnected {
 			delay = 0
+		} else {
+			session.setLastError(err)
 		}
 		delay = nextReconnectDelay(session.config.Limits, delay)
 		session.config.Logger.WarnContext(ctx, "the printer connection ended",
@@ -104,6 +109,20 @@ func (session *Session) Run(ctx context.Context) {
 		case <-time.After(delay):
 		}
 	}
+}
+
+// LastError is why there is no connection: the error the last one ended
+// with or could not be made with. It is nil while connected.
+func (session *Session) LastError() error {
+	session.mutex.Lock()
+	defer session.mutex.Unlock()
+	return session.lastError
+}
+
+func (session *Session) setLastError(err error) {
+	session.mutex.Lock()
+	session.lastError = err
+	session.mutex.Unlock()
 }
 
 func (session *Session) Connected() bool {
@@ -209,7 +228,7 @@ func (session *Session) serve(ctx context.Context) (wasConnected bool, err error
 	session.instruments.connections.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", "opened")))
 	session.instruments.connected.Add(ctx, 1)
 	session.mutex.Lock()
-	session.connection, session.mainboardID = connection, ""
+	session.connection, session.mainboardID, session.lastError = connection, "", nil
 	session.mutex.Unlock()
 	session.config.Logger.InfoContext(ctx, "connected to the printer")
 
@@ -224,6 +243,7 @@ func (session *Session) serve(ctx context.Context) (wasConnected bool, err error
 	cancel()
 	session.mutex.Lock()
 	session.connection = nil
+	session.lastError = fmt.Errorf("%w: %w", ErrDropped, err)
 	abandoned := session.pending
 	session.pending = map[string]chan sdcp.Response{}
 	session.mutex.Unlock()
