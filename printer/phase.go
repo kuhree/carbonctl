@@ -102,6 +102,10 @@ func PhaseOf(status sdcp.Status) Phase {
 //
 // Busy leads to stopped because the printer reports its machine as stopped
 // for under a second after a file transfer (seen on 2026-12-14).
+//
+// Complete leads to stopping and stopped because the printer reports a stop
+// when a finished print is dismissed on its screen (seen on 2026-12-14, six
+// minutes after the print ended).
 var expectedNext = map[Phase][]Phase{
 	PhaseIdle:      {PhaseBusy, PhasePreparing, PhasePrinting, PhaseFeeding},
 	PhaseBusy:      {PhaseIdle, PhasePreparing, PhaseFeeding, PhaseStopped, PhaseFailed},
@@ -113,7 +117,7 @@ var expectedNext = map[Phase][]Phase{
 	PhaseResuming:  {PhasePreparing, PhasePrinting, PhasePaused, PhaseStopping, PhaseFailed},
 	PhaseStopping:  {PhaseStopped, PhaseIdle, PhaseFailed},
 	PhaseStopped:   {PhaseIdle, PhaseBusy, PhasePreparing, PhaseFeeding},
-	PhaseComplete:  {PhaseIdle, PhaseBusy, PhasePreparing, PhaseFeeding},
+	PhaseComplete:  {PhaseIdle, PhaseBusy, PhasePreparing, PhaseFeeding, PhaseStopping, PhaseStopped},
 	PhaseFailed:    {PhaseIdle, PhaseBusy, PhasePreparing, PhasePaused, PhaseStopping, PhaseStopped},
 }
 
