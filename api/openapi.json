@@ -47,18 +47,6 @@
         ],
         "type": "object"
       },
-      "DataOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "data": {
-            "description": "As the printer sent it."
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
       "DeleteFilesInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -249,6 +237,33 @@
         ],
         "type": "object"
       },
+      "Feeder": {
+        "additionalProperties": false,
+        "properties": {
+          "feeder_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "is_connected": {
+            "type": "boolean"
+          },
+          "trays": {
+            "items": {
+              "$ref": "#/components/schemas/Tray"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "feeder_id",
+          "is_connected",
+          "trays"
+        ],
+        "type": "object"
+      },
       "File": {
         "additionalProperties": false,
         "properties": {
@@ -398,6 +413,29 @@
         },
         "required": [
           "files"
+        ],
+        "type": "object"
+      },
+      "Materials": {
+        "additionalProperties": false,
+        "properties": {
+          "feeders": {
+            "items": {
+              "$ref": "#/components/schemas/Feeder"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "is_auto_refill_on": {
+            "description": "Whether the feeder carries on from another tray of the same filament when one runs out.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "is_auto_refill_on",
+          "feeders"
         ],
         "type": "object"
       },
@@ -928,6 +966,69 @@
           "nozzle",
           "bed",
           "chamber"
+        ],
+        "type": "object"
+      },
+      "Tray": {
+        "additionalProperties": false,
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "color": {
+            "description": "As the printer has it, such as #FFFFFF.",
+            "type": "string"
+          },
+          "filament_name": {
+            "type": "string"
+          },
+          "filament_type": {
+            "type": "string"
+          },
+          "is_active": {
+            "description": "Whether the printer names this tray as the one feeding the nozzle.",
+            "type": "boolean"
+          },
+          "nozzle_maximum_celsius": {
+            "format": "double",
+            "type": "number"
+          },
+          "nozzle_minimum_celsius": {
+            "format": "double",
+            "type": "number"
+          },
+          "state": {
+            "description": "not-loaded: no filament is fed from the tray. loaded: its filament is ready. in-use: its filament is in the nozzle. unknown: a code carbonctl has not seen.",
+            "enum": [
+              "not-loaded",
+              "loaded",
+              "in-use",
+              "unknown"
+            ],
+            "type": "string"
+          },
+          "state_code": {
+            "description": "The printer's own code for the state.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tray_id": {
+            "description": "The tray's number, which start's slots take.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tray_id",
+          "state",
+          "state_code",
+          "is_active",
+          "filament_type",
+          "filament_name",
+          "brand",
+          "color",
+          "nozzle_minimum_celsius",
+          "nozzle_maximum_celsius"
         ],
         "type": "object"
       }
@@ -1796,14 +1897,14 @@
     },
     "/materials": {
       "get": {
-        "description": "Each tray's filament type, colour and temperatures, and which tray is active.",
+        "description": "Each tray's filament, its state and its nozzle temperatures, and which tray feeds the nozzle. A tray keeps the filament it was last set to when it holds none: read its state.",
         "operationId": "get_materials",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DataOutputBody"
+                  "$ref": "#/components/schemas/Materials"
                 }
               }
             },

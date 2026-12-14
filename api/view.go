@@ -158,3 +158,53 @@ func resultOf(response sdcp.Response) CommandResult {
 	}
 	return result
 }
+
+// Materials is the filament in the feeders, in the API's own words.
+type Materials struct {
+	IsAutoRefillOn bool     `json:"is_auto_refill_on" doc:"Whether the feeder carries on from another tray of the same filament when one runs out."`
+	Feeders        []Feeder `json:"feeders"`
+}
+
+type Feeder struct {
+	FeederID    int    `json:"feeder_id"`
+	IsConnected bool   `json:"is_connected"`
+	Trays       []Tray `json:"trays"`
+}
+
+type Tray struct {
+	TrayID               int     `json:"tray_id" doc:"The tray's number, which start's slots take."`
+	State                string  `json:"state" enum:"not-loaded,loaded,in-use,unknown" doc:"not-loaded: no filament is fed from the tray. loaded: its filament is ready. in-use: its filament is in the nozzle. unknown: a code carbonctl has not seen."`
+	StateCode            int     `json:"state_code" doc:"The printer's own code for the state."`
+	IsActive             bool    `json:"is_active" doc:"Whether the printer names this tray as the one feeding the nozzle."`
+	FilamentType         string  `json:"filament_type"`
+	FilamentName         string  `json:"filament_name"`
+	Brand                string  `json:"brand"`
+	Color                string  `json:"color" doc:"As the printer has it, such as #FFFFFF."`
+	NozzleMinimumCelsius float64 `json:"nozzle_minimum_celsius"`
+	NozzleMaximumCelsius float64 `json:"nozzle_maximum_celsius"`
+}
+
+var trayStates = map[sdcp.TrayStatus]string{
+	sdcp.TrayNotLoaded: "not-loaded", sdcp.TrayLoaded: "loaded", sdcp.TrayInUse: "in-use",
+}
+
+func materialsOf(materials sdcp.Materials) Materials {
+	view := Materials{IsAutoRefillOn: bool(materials.AutoRefill), Feeders: []Feeder{}}
+	for _, feeder := range materials.Feeders {
+		feederView := Feeder{FeederID: feeder.ID, IsConnected: bool(feeder.Connected), Trays: []Tray{}}
+		for _, tray := range feeder.Trays {
+			state, known := trayStates[tray.Status]
+			if !known {
+				state = "unknown"
+			}
+			feederView.Trays = append(feederView.Trays, Tray{
+				TrayID: tray.ID, State: state, StateCode: int(tray.Status),
+				IsActive:     feeder.ID == materials.ActiveFeederID && tray.ID == materials.ActiveTrayID,
+				FilamentType: tray.FilamentType, FilamentName: tray.FilamentName, Brand: tray.Brand, Color: tray.Color,
+				NozzleMinimumCelsius: tray.NozzleMinimumTemperature, NozzleMaximumCelsius: tray.NozzleMaximumTemperature,
+			})
+		}
+		view.Feeders = append(view.Feeders, feederView)
+	}
+	return view
+}

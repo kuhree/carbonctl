@@ -70,8 +70,9 @@ func (printer *Printer) surface(command sdcp.Command, raw json.RawMessage) (fiel
 		printer.videoEnabled = bool(parameters.Enable)
 		return map[string]any{"VideoUrl": printer.VideoAddress}, sdcp.Accepted, false
 	case sdcp.CommandMaterials:
-		return map[string]any{"canvas_list": []any{map[string]any{"canvas_id": 0, "connected": 1, "tray_list": []any{
-			map[string]any{"tray_id": 0, "filament_type": "PLA", "filament_color": "#FFFFFF", "status": 1},
+		return map[string]any{"active_canvas_id": 0, "active_tray_id": sdcp.NoActiveTray, "auto_refill": 1, "canvas_list": []any{map[string]any{"canvas_id": 0, "connected": 1, "tray_list": []any{
+			map[string]any{"tray_id": 0, "status": 1, "brand": "Generic", "filament_name": "PLA Basic", "filament_type": "PLA", "filament_color": "#FFFFFF", "min_nozzle_temp": 190, "max_nozzle_temp": 230},
+			map[string]any{"tray_id": 1, "status": 0, "brand": "— — — —", "filament_name": "— — —", "filament_type": "?", "filament_color": "#FF2F30", "min_nozzle_temp": 0, "max_nozzle_temp": 0},
 		}}}}, sdcp.Accepted, false
 	case sdcp.CommandSetStatus:
 		var parameters sdcp.SetStatus

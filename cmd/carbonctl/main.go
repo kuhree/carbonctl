@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -85,7 +86,17 @@ func run(ctx context.Context, words []string, output, journal io.Writer) error {
 	if !found {
 		return fmt.Errorf("there is no operation %q; `carbonctl help` lists them", words[0])
 	}
+	if slices.ContainsFunc(words[1:], isHelpWord) {
+		fmt.Fprint(output, client.OperationUsage(operation))
+		return nil
+	}
 	return call(ctx, operation, words[1:], output)
+}
+
+// isHelpWord says the word asks what an operation takes, where a person
+// expects to ask it: after the operation's name.
+func isHelpWord(word string) bool {
+	return word == "--help" || word == "-h"
 }
 
 // call runs one operation against the server and prints its answer. The
