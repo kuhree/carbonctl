@@ -1,3 +1,4 @@
+import { bedView } from "./bed.js";
 import { listedOperations, pathOf, requestOf, settingNames } from "./operations.js";
 import {
   appendRecord,
@@ -7,6 +8,7 @@ import {
   describeJob,
   isJobEvent,
   problemDetail,
+  sceneOf,
   titleOf,
   viewOfStatus,
 } from "./view.js";
@@ -153,10 +155,11 @@ function renderStatus() {
   note.textContent = view.note;
   note.hidden = view.note === "";
 
-  const progressPercent = view.isUnderway && view.job ? view.job.progressPercent : 0;
+  const showProgress = view.showProgress;
+  const progressPercent = showProgress ? view.job.progressPercent : 0;
   find("#progress").setAttribute("aria-valuenow", String(Math.round(progressPercent)));
   find("#progress-fill").style.transform = `scaleX(${progressPercent / 100})`;
-  find("#fact-progress").textContent = view.isUnderway && view.job ? view.job.progressText : "—";
+  find("#fact-progress").textContent = showProgress ? view.job.progressText : "—";
   find("#fact-layer").textContent = view.job?.layerText ?? "—";
   find("#fact-elapsed").textContent = view.elapsedText;
   find("#fact-remaining").textContent = view.remainingText;
@@ -346,6 +349,7 @@ function startCamera() {
 }
 
 function followStream() {
+  const drawBed = bedView(find("#bed-view"));
   const stream = new EventSource(pathOf("stream_events"));
   stream.addEventListener("open", () => {
     state.isStreamOpen = true;
@@ -357,6 +361,7 @@ function followStream() {
   });
   stream.addEventListener("status", (message) => {
     state.status = JSON.parse(message.data);
+    drawBed(sceneOf(state.status));
     state.statusReceivedAtMilliseconds = performance.now();
     state.isStreamOpen = true;
     renderStatus();
@@ -424,7 +429,6 @@ function bindControls() {
 async function begin() {
   bindControls();
   renderStatus();
-  followStream();
   try {
     const response = await fetch(openAPIPath);
     state.listed = listedOperations(await response.json());
@@ -432,6 +436,7 @@ async function begin() {
     showNotice(`The page could not read ${openAPIPath}: ${failure.message}`);
   }
   revealListed();
+  if (state.listed.has("stream_events")) followStream();
   renderStatus();
   startCamera();
   await Promise.all([loadPrinter(), loadEvents(), loadJobs(), loadFiles(), loadHistory()]);

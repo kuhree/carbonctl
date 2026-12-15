@@ -143,6 +143,7 @@ export function viewOfStatus(status, secondsSinceReceived, now, isStreamOpen = t
       progressPercent,
       progressText: `${Math.round(progressPercent)}%`,
     },
+    showProgress: Boolean(job) && showsBuild(phase),
     isUnderway,
     elapsedText: isUnderway ? formatDuration(status.elapsed_seconds) : "—",
     remainingText: hasEstimate ? formatDuration(remainingSeconds) : "—",
@@ -274,4 +275,19 @@ export function problemDetail(statusCode, bodyText) {
 export function appendRecord(records, record, maximum) {
   if (records.some((kept) => kept.sequence === record.sequence)) return records;
   return [...records, record].slice(-maximum);
+}
+
+function showsBuild(phase) {
+  return isJobUnderway(phase) || ["complete", "failed", "stopped"].includes(phase);
+}
+
+// Layer count sets the height, independently of the printer's progress estimate.
+// An idle status can still carry the previous job.
+export function sceneOf(status) {
+  const job = showsBuild(status?.phase) ? status.job : null;
+  const fraction = (value) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+  return {
+    height: job?.total_layers > 0 ? fraction(job.current_layer / job.total_layers) : 0,
+    progress: fraction(job?.progress_percent / 100),
+  };
 }
