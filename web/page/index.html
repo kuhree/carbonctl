@@ -71,23 +71,6 @@
           </div>
         </section>
 
-        <section class="panel files" id="files-panel" data-needs="list_files" hidden>
-          <div class="panel-heading">
-            <h2>Files</h2>
-            <button type="button" class="button small" id="files-refresh">Refresh</button>
-          </div>
-          <div class="start-options" data-needs="start" hidden>
-            <label><input type="checkbox" id="is-bed-leveling-on" checked /> Level the bed</label>
-            <label><input type="checkbox" id="is-time-lapse-on" /> Time lapse</label>
-          </div>
-          <ul id="files" class="rows"></ul>
-          <p id="files-empty" class="quiet empty">No files on the printer.</p>
-          <form id="upload" class="upload" data-needs="upload_file" hidden>
-            <input type="file" id="upload-file" accept=".gcode,.3mf" aria-label="A file to send to the printer" required />
-            <button type="submit" class="button small">Upload</button>
-          </form>
-        </section>
-
         <section class="panel machine" id="machine" data-needs-any="set_machine_settings move_axis home_axes" hidden>
           <div class="panel-heading"><h2>Machine</h2></div>
           <div class="settings" data-needs="set_machine_settings" hidden>
@@ -139,6 +122,23 @@
             </div>
           </div>
           <p id="move-note" class="quiet" hidden>The axes stay where they are while a job is underway.</p>
+        </section>
+
+        <section class="panel files" id="files-panel" data-needs="list_files" hidden>
+          <div class="panel-heading">
+            <h2>Files</h2>
+            <button type="button" class="button small" id="files-refresh">Refresh</button>
+          </div>
+          <div class="start-options" data-needs="start" hidden>
+            <label><input type="checkbox" id="is-bed-leveling-on" checked /> Level the bed</label>
+            <label><input type="checkbox" id="is-time-lapse-on" /> Time lapse</label>
+          </div>
+          <ul id="files" class="rows"></ul>
+          <p id="files-empty" class="quiet empty">No files on the printer.</p>
+          <form id="upload" class="upload" data-needs="upload_file" hidden>
+            <input type="file" id="upload-file" accept=".gcode,.3mf" aria-label="A file to send to the printer" required />
+            <button type="submit" class="button small">Upload</button>
+          </form>
         </section>
       </div>
 
