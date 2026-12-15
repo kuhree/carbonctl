@@ -773,3 +773,19 @@ input[type="checkbox"] {
     transition-duration: 0ms;
   }
 }
+
+#bed-view {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  margin: 8px auto 0;
+  filter: drop-shadow(0 9px 7px rgb(0 0 0 / 15%));
+}
+
+#bed-view[hidden] {
+  display: none;
+}
+
+.now[data-tone="muted"] #bed-view {
+  filter: grayscale(1);
+}

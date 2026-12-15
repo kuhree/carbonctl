@@ -28,6 +28,7 @@ func TestTheHandlerServesThePageAndItsFiles(t *testing.T) {
 		"/page/page.css":      {"text/css", "prefers-color-scheme"},
 		"/page/page.js":       {"text/javascript", "EventSource"},
 		"/page/view.js":       {"text/javascript", "viewOfStatus"},
+		"/page/bed.js":        {"text/javascript", "export function bedView"},
 		"/page/operations.js": {"text/javascript", "export const operations"},
 	} {
 		answer := get(t, path)
@@ -56,7 +57,7 @@ func TestTheHandlerServesThePageAndItsFiles(t *testing.T) {
 }
 
 func TestThePageMakesNoRequestElsewhere(t *testing.T) {
-	for _, path := range []string{"/", "/page/page.css", "/page/page.js", "/page/view.js", "/page/operations.js"} {
+	for _, path := range []string{"/", "/page/page.css", "/page/page.js", "/page/view.js", "/page/bed.js", "/page/operations.js"} {
 		if body := get(t, path).Body.String(); strings.Contains(body, "http://") || strings.Contains(body, "https://") || strings.Contains(body, `src="//`) {
 			t.Errorf("%s names another origin", path)
 		}
