@@ -191,19 +191,19 @@ ul {
 }
 
 .events {
-  order: 4;
-}
-
-.files {
   order: 5;
 }
 
+.files {
+  order: 7;
+}
+
 .machine {
-  order: 6;
+  order: 4;
 }
 
 .jobs {
-  order: 7;
+  order: 6;
 }
 
 @media (min-width: 860px) {
