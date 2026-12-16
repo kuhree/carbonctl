@@ -7,7 +7,7 @@ buildGoModule rec {
   version = "0.2.0";
 
   # Go sources and the module files only, so editing this package's README,
-  # its NixOS module or its module tests does not rebuild the binary — and
+  # its NixOS module does not rebuild the binary — and
   # does not move the closure of every host that installs it.
   src = lib.fileset.toSource {
     root = ./.;
