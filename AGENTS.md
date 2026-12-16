@@ -5,7 +5,7 @@ carbonctl is the server that owns one 3D printer (Elegoo Centauri Carbon): it ho
 ## Check
 
 - `nix develop -c go test ./...` while working.
-- `nix flake check` before pushing: it builds the package (which runs the tests) and a NixOS VM test of the module.
+- `nix flake check` before pushing: it builds the package, which runs the tests.
 - `nix fmt -- *.nix` formats the Nix files (bare `nix fmt` reads stdin).
 
 ## The parts

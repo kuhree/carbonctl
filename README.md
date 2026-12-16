@@ -71,5 +71,5 @@ services.carbonctl = {
 
 `nix develop`, then `go test ./...`. The tests run the whole server against a
 simulated printer; none needs the real one. `nix flake check` builds the
-package and a NixOS VM test of the module. The rules are in
+package. The rules are in
 [AGENTS.md](AGENTS.md).
