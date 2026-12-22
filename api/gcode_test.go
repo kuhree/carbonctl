@@ -28,7 +28,11 @@ func (silent) Request(context.Context, sdcp.Command, any) (sdcp.Response, error)
 // startKeeping is startHosted with a server that keeps G-code.
 func startKeeping(t *testing.T, model *simulation.Printer) *fixture {
 	t.Helper()
-	fixture := startHosted(t, model, 0)
+	return startKeepingWithTimeout(t, model, 0)
+}
+
+func startKeepingWithTimeout(t *testing.T, model *simulation.Printer, timeout time.Duration) *fixture {
+	fixture := startHosted(t, model, timeout)
 	printerHost := simulation.NewHost(model)
 	t.Cleanup(printerHost.Close)
 	store, err := gcode.OpenStore(t.TempDir(), fixture.now)

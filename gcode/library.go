@@ -16,6 +16,7 @@ import (
 
 	"git.kuhree.com/kuhree.com/carbonctl/printer"
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
+	"git.kuhree.com/kuhree.com/carbonctl/upload"
 )
 
 var (
@@ -242,4 +243,23 @@ func (library *Library) KeptCopy(filePath string, at time.Time) (Content, error)
 		return Content{}, ErrNotKept
 	}
 	return library.open(chosen)
+}
+
+// Fresh reads the bytes currently on the printer. A cached name and size
+// cannot establish that an existing corrected copy is safe to reuse.
+func (library *Library) Fresh(ctx context.Context, name string, listed Listed) (Content, error) {
+	if !upload.ValidName(name) || !IsGCode(name) {
+		return Content{}, ErrPath
+	}
+	select {
+	case library.reading <- struct{}{}:
+	case <-ctx.Done():
+		return Content{}, ctx.Err()
+	}
+	defer func() { <-library.reading }()
+	copy, err := library.read(ctx, name, listed)
+	if err != nil {
+		return Content{}, err
+	}
+	return library.open(copy)
 }

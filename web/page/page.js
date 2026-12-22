@@ -74,7 +74,11 @@ async function call(identity, given) {
 async function attempt(control, identity, given) {
   if (control) control.disabled = true;
   try {
-    return (await call(identity, given)) ?? null;
+    const result = await call(identity, given);
+    if (result?.outcome === "working") showNotice(`Working: ${result.evidence}`);
+    if (result?.is_pending) showNotice("Stop accepted, not acted on yet");
+    else if (result?.before && result?.phase) showNotice(`${result.before} → ${result.phase}`);
+    return result ?? null;
   } catch (failure) {
     showNotice(failure.message);
     return undefined;
@@ -154,7 +158,7 @@ function renderStatus() {
   find("#now").dataset.tone = view.tone;
   find("#phase").textContent = view.phaseTitle;
   find("#job-caption").textContent = view.job?.caption ?? "";
-  find("#job-name").textContent = view.job?.name ?? "No job";
+  find("#job-name").textContent = view.startingFilename ? view.startingFilename : view.job?.name ?? (view.isUnderway ? "Waiting for the printer to name the job" : "No job");
   const note = find("#phase-note");
   note.textContent = view.note;
   note.hidden = view.note === "";

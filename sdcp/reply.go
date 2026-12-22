@@ -51,6 +51,7 @@ const (
 )
 
 type File struct {
+	MD5         string   `json:"MD5,omitempty"`
 	Path        string   `json:"name"`
 	Kind        FileKind `json:"type"`
 	CreatedAt   int64    `json:"CreateTime"`

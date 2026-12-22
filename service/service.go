@@ -8,6 +8,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/metric"
@@ -31,9 +32,13 @@ type Config struct {
 	// StartConfirmationTimeout is printer.StartConfirmationTimeout unless a
 	// test sets a shorter one.
 	StartConfirmationTimeout time.Duration
+	// StartResendDelay is printer.StartResendDelay unless a test says otherwise.
+	StartResendDelay time.Duration
 }
 
 type Service struct {
+	// interrupts counts pauses and stops sent: none is followed by a resent start.
+	interrupts  atomic.Int64
 	config      Config
 	instruments instruments
 
@@ -72,6 +77,9 @@ func New(ctx context.Context, config Config) (*Service, error) {
 	}
 	if config.StartConfirmationTimeout == 0 {
 		config.StartConfirmationTimeout = printer.StartConfirmationTimeout
+	}
+	if config.StartResendDelay == 0 {
+		config.StartResendDelay = printer.StartResendDelay
 	}
 	records, err := config.Store.Records(ctx, store.Query{Newest: true})
 	if err != nil {
@@ -202,6 +210,9 @@ func (service *Service) Send(ctx context.Context, command sdcp.Command, paramete
 		service.instruments.countGuarded(ctx, command)
 		service.config.Logger.WarnContext(ctx, "a command was refused by a guard", "command", command.Name(), "phase", state.Phase)
 		return sdcp.Response{}, err
+	}
+	if command == sdcp.CommandStopPrint || command == sdcp.CommandPausePrint {
+		service.interrupts.Add(1)
 	}
 	return requester.Request(ctx, command, parameters)
 }

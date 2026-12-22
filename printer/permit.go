@@ -2,6 +2,7 @@ package printer
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
@@ -17,44 +18,65 @@ type Refusal struct {
 }
 
 func (refusal Refusal) Error() string {
-	return fmt.Sprintf("%s is not permitted: %s", refusal.Command.Name(), refusal.Reason)
+	return fmt.Sprintf("%s refused: %s", refusal.Command.Name(), refusal.Reason)
 }
 
 var jobUnderway = []Phase{PhasePreparing, PhasePrinting, PhaseFeeding, PhasePausing, PhasePaused, PhaseResuming}
 
-// forbiddenPhases holds the only commands carbonctl refuses, each with the
-// phases in which it would wreck a print: moving the toolhead under a job,
-// and starting a second job over one. Every other command goes to the
-// printer, which answers for itself.
-var forbiddenPhases = map[sdcp.Command][]Phase{
-	sdcp.CommandMoveAxis:   jobUnderway,
-	sdcp.CommandHomeAxis:   jobUnderway,
-	sdcp.CommandStartPrint: jobUnderway,
+// Starting over an active job can wreck it. Resume only a paused job.
+// Pause and stop must reach the machine even on stale or wedged status.
+var allowed = map[sdcp.Command][]Phase{
+	// A failed print may stay on the status; with no error number it is over.
+	sdcp.CommandStartPrint:  {PhaseIdle, PhaseStopped, PhaseComplete, PhaseFailed},
+	sdcp.CommandResumePrint: {PhasePaused},
+}
+
+var transitions = map[sdcp.Command][]Phase{
+	sdcp.CommandPausePrint:  {PhasePausing, PhasePaused},
+	sdcp.CommandResumePrint: {PhaseResuming, PhasePrinting},
+	sdcp.CommandStopPrint:   {PhaseStopping, PhaseStopped},
+}
+
+func PrintCommand(command sdcp.Command) bool {
+	return command == sdcp.CommandStartPrint || Control(command)
+}
+func Control(command sdcp.Command) bool { _, ok := transitions[command]; return ok }
+func Changed(command sdcp.Command, state State) bool {
+	return state.Connected && slices.Contains(transitions[command], state.Phase)
 }
 
 func Guarded(command sdcp.Command) bool {
-	_, guarded := forbiddenPhases[command]
-	return guarded
+	return command == sdcp.CommandStartPrint || command == sdcp.CommandResumePrint || command == sdcp.CommandMoveAxis || command == sdcp.CommandHomeAxis
 }
 
 // Permit says whether the command may be sent now. It returns nil or a
 // Refusal whose reason a person can act on. A guarded command needs a
 // current status to be judged; an unguarded one needs nothing.
 func Permit(state State, now time.Time, command sdcp.Command) error {
-	forbidden, guarded := forbiddenPhases[command]
-	if !guarded {
+	if !Guarded(command) {
 		return nil
 	}
 	if !state.Connected {
-		return Refusal{command, "the printer is not connected, so its phase is not known"}
+		return Refusal{command, "the printer is not connected, wait for a fresh status"}
 	}
 	if age := now.Sub(state.ObservedAt); age > StatusMaximumAge {
-		return Refusal{command, fmt.Sprintf("the last status is %s old", age.Round(time.Second))}
+		return Refusal{command, fmt.Sprintf("the last status is %s old; wait for a fresh status", age.Round(time.Second))}
 	}
-	for _, phase := range forbidden {
-		if phase == state.Phase {
-			return Refusal{command, fmt.Sprintf("the printer is %s", state.Phase)}
+	if state.Status.Print.ErrorNumber != 0 && PrintCommand(command) {
+		return Refusal{command, fmt.Sprintf("printer error %d; clear it on the printer", state.Status.Print.ErrorNumber)}
+	}
+	if state.PreparationStalled() && PrintCommand(command) {
+		return Refusal{command, "the last start stalled with no heat, movement or print status for a minute; the printer needs a restart"}
+	}
+	if PrintCommand(command) && !slices.Contains(allowed[command], state.Phase) {
+		next := "wait for idle and check the bed"
+		if command == sdcp.CommandResumePrint {
+			next = "only resume a paused job"
 		}
+		return Refusal{command, fmt.Sprintf("the printer is %s; %s", state.Phase, next)}
+	}
+	if !PrintCommand(command) && state.Phase.Underway() {
+		return Refusal{command, fmt.Sprintf("the printer is %s", state.Phase)}
 	}
 	return nil
 }

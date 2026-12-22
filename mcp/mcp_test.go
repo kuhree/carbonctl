@@ -124,8 +124,11 @@ func TestAToolCallsTheOperation(t *testing.T) {
 	}
 
 	started := fixture.call(t, "carbonctl_send_command", map[string]any{"command": 128, "parameters": map[string]any{"Filename": "/local/part.gcode"}})
-	if started.IsError {
+	if !started.IsError || !strings.Contains(text(started), "raw print control") {
 		t.Fatalf("got %s", text(started))
+	}
+	if _, err := fixture.link.Request(ctx, 128, map[string]any{"Filename": "/local/part.gcode"}); err != nil {
+		t.Fatal(err)
 	}
 	for range 6 {
 		fixture.link.Tick()

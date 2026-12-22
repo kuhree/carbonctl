@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"path"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -16,7 +19,7 @@ type startInput struct {
 		IsBedLevelingOn bool        `json:"is_bed_leveling_on,omitempty" doc:"Level the bed before the print."`
 		IsTimeLapseOn   bool        `json:"is_time_lapse_on,omitempty" doc:"Record a time-lapse video."`
 		PlateType       int         `json:"plate_type,omitempty" minimum:"0" doc:"The printer's code for the build plate (PrintPlatformType); 0 unless the print needs another."`
-		Slots           []slotInput `json:"slots,omitempty" doc:"Which tray of the feeder prints each colour of the file. Leave out to print with the loaded filament."`
+		Slots           []slotInput `json:"slots,omitempty" doc:"Multi-colour is unproven here: explicitly map every colour. Single-colour starts refuse a slot map."`
 	}
 }
 
@@ -27,8 +30,10 @@ type slotInput struct {
 
 type startOutput struct {
 	Body struct {
-		Phase printer.Phase `json:"phase"`
-		Job   *printer.Job  `json:"job,omitempty" doc:"The job, once the printer has named it. The printer names it when preparation ends, minutes after the start when the bed is leveled first."`
+		Outcome  string        `json:"outcome"`
+		Evidence string        `json:"evidence"`
+		Phase    printer.Phase `json:"phase"`
+		Job      *printer.Job  `json:"job,omitempty" doc:"The job, once the printer has named it. The printer names it when preparation ends, minutes after the start when the bed is leveled first."`
 	}
 }
 
@@ -47,15 +52,42 @@ func (api *API) registerPrint() {
 	huma.Register(api.huma, huma.Operation{
 		OperationID: "start", Method: http.MethodPost, Path: "/print/start", Tags: []string{"print"},
 		Summary:     "Start a print of a file on the printer",
-		Description: "Answers once the printer shows the start at work (checking the file, homing, leveling, heating or printing), which can take a minute: the printer's acceptance alone is not a started print. A start the printer refuses as \"file not found\" is sent once more, as the printer needs after a finished print. A gateway timeout means the printer accepted the start and showed nothing at work: read the status before starting again. Refused while another job is underway.",
+		Description: "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. A file with no kept copy is first read from the printer. A file-not-found refusal is sent again, three times at most. Answers working with evidence, refused with a reason, or hung after 60 seconds without work: a stalled printer needs a restart.",
 	}, func(ctx context.Context, input *startInput) (*startOutput, error) {
-		started, err := api.config.Source.StartPrint(ctx, startParameters(input))
+		generation := api.interrupts.Load()
+		if !api.files.TryLock() {
+			return nil, huma.Error409Conflict("refused: wait for the upload or file operation to finish")
+		}
+		defer api.files.Unlock()
+		if !api.controls.TryLock() {
+			return nil, huma.Error409Conflict("refused: another print command is pending; wait for its result")
+		}
+		defer api.controls.Unlock()
+		if err := printer.Permit(api.config.Source.State(), api.config.Now(), sdcp.CommandStartPrint); err != nil {
+			return nil, problem(err, "")
+		}
+		parameters := startParameters(input)
+		if err := api.preflight(ctx, input.Body.Filename, &parameters); err != nil {
+			return nil, huma.Error409Conflict("refused: " + err.Error())
+		}
+		if generation != api.interrupts.Load() {
+			return nil, huma.Error409Conflict("refused: pause or stop requested during checks; check the screen before acting")
+		}
+		started, err := api.config.Source.StartPrint(ctx, parameters)
 		if err != nil {
-			return nil, problem(err, "the printer did not answer the start in time")
+			return nil, problem(err, "no reply to the start, so it may or may not have begun; read the status before starting again")
 		}
 		output := &startOutput{}
+		output.Body.Outcome = "working"
+		output.Body.Evidence = fmt.Sprintf("print status %d, nozzle target %.0f C, bed target %.0f C; watch the first five layers", started.Status.Print.Status, started.Status.NozzleTarget, started.Status.BedTarget)
+		if path.Base(parameters.Path) != input.Body.Filename {
+			output.Body.Evidence = path.Base(parameters.Path) + " without the final M749 unload as a precaution since December 14; " + output.Body.Evidence
+		}
+		if len(parameters.Slots) > 0 {
+			output.Body.Evidence += "; multi-colour is unproven here"
+		}
 		output.Body.Phase = started.Phase
-		if started.Job.Exists() {
+		if started.Job.Active() {
 			output.Body.Job = &started.Job
 		}
 		return output, nil
@@ -65,6 +97,9 @@ func (api *API) registerPrint() {
 			OperationID: id, Method: http.MethodPost, Path: path, Tags: []string{"print"},
 			Summary: summary, Description: description,
 		}, func(ctx context.Context, _ *struct{}) (*commandOutput, error) {
+			if printer.PrintCommand(command) {
+				return api.control(ctx, command)
+			}
 			result, err := api.sendAccepted(ctx, command, nil)
 			return &commandOutput{Body: result}, err
 		})
@@ -79,4 +114,54 @@ func (api *API) registerPrint() {
 		"", sdcp.CommandStopFeeding)
 	simple("skip_preheating", "/print/skip-preheating", "Skip the wait for the chamber to preheat",
 		"", sdcp.CommandSkipPreheating)
+}
+
+// Confirm the transition, not its completion: the head can still be parking.
+func (api *API) control(ctx context.Context, command sdcp.Command) (*commandOutput, error) {
+	if command == sdcp.CommandResumePrint {
+		if !api.controls.TryLock() {
+			return nil, huma.Error409Conflict("refused: another print command is pending; wait for its result")
+		}
+		defer api.controls.Unlock()
+	} else {
+		api.interrupts.Add(1)
+	}
+	source := api.config.Source
+	updates, cancel := source.Subscribe()
+	defer cancel()
+	before := source.State().Phase
+	response, err := api.send(ctx, command, nil)
+	if err != nil {
+		return nil, err
+	}
+	if response.Acknowledgement != sdcp.Accepted {
+		return nil, huma.Error409Conflict(fmt.Sprintf("the printer refused %s while %s: %s. Read the status before acting.", command.Name(), before, sdcp.Refusal(command, response.Acknowledgement)))
+	}
+	result := resultOf(response)
+	result.Before = before
+	// The printer acts on a stop only when leveling ends, 7 min 40 s on
+	// 2026-12-22, so there is no change to wait for.
+	if command == sdcp.CommandStopPrint && before == printer.PhasePreparing {
+		result.Phase, result.IsPending = before, true
+		return &commandOutput{Body: result}, nil
+	}
+	timeout := time.NewTimer(api.confirmationTimeout)
+	defer timeout.Stop()
+	for {
+		state := source.State()
+		if state.Phase != before && printer.Changed(command, state) {
+			result.Phase = state.Phase
+			return &commandOutput{Body: result}, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timeout.C:
+			return nil, huma.Error504GatewayTimeout(fmt.Sprintf("%s accepted but no change confirmed (before %s, now %s); check the printer screen", command.Name(), before, state.Phase))
+		case _, ok := <-updates:
+			if !ok {
+				return nil, huma.Error503ServiceUnavailable("status lost after acceptance; check the printer screen")
+			}
+		}
+	}
 }

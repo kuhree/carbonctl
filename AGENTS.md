@@ -14,7 +14,7 @@ carbonctl is the server that owns one 3D printer (Elegoo Centauri Carbon): it ho
 The core is pure and the shell is thin: a package either decides (no clock, no socket) or does input and output (no rule).
 
 - `sdcp`: the protocol. Requests encode, messages decode. Pure.
-- `printer`: the printer's phase, its job and the events between two observations; the few commands carbonctl refuses (`Permit`); when a start is sent again and when it has happened (`ShouldRetryStart`, `HasStarted`). Pure.
+- `printer`: the printer's phase, its job and the events between two observations; the few commands carbonctl refuses (`Permit`); when a start has happened or stalled (`HasStarted`, `PreparationStalled`). Pure.
 - `simulation`: a model of the printer for tests, with the faults the real one has shown. `Handle` answers a request frame as the printer would; `Host` serves the model as the printer does, over a websocket, its upload URL and its camera.
 - `session`: the one websocket to the printer. It connects and reconnects, matches each reply to its request and hands every message to a handler. Shell: it decides nothing about the printer.
 - `store`: the append-only log of events. `Store` is the interface; `File` (JSON lines) and `Memory` are its adapters, and every adapter passes `testStore`. Jobs are derived from the events, never stored beside them.

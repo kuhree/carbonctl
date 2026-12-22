@@ -18,7 +18,11 @@ const phases = {
 };
 
 const actionsOfPhase = {
+  unknown: ["pause", "stop"],
   preparing: ["pause", "stop"],
+  feeding: ["pause", "stop"],
+  pausing: ["stop"],
+  resuming: ["pause", "stop"],
   printing: ["pause", "stop"],
   paused: ["resume", "stop"],
 };
@@ -39,7 +43,7 @@ export function phaseTitle(phase) {
 }
 
 export function allowedActions(phase, isCurrent) {
-  return isCurrent ? (actionsOfPhase[phase] ?? []) : [];
+  return isCurrent ? (actionsOfPhase[phase] ?? actionsOfPhase.unknown) : actionsOfPhase.unknown;
 }
 
 export function canStartPrint(phase, isCurrent) {
@@ -125,7 +129,7 @@ export function viewOfStatus(status, secondsSinceReceived, now, isStreamOpen = t
   const phase = status?.phase ?? "unknown";
   const described = phases[phase] ?? { title: String(phase), tone: "neutral" };
   const isUnderway = isJobUnderway(phase);
-  const job = status?.job ?? null;
+  const job = isUnderway && status?.job?.outcome ? null : status?.job ?? null;
   const remainingSeconds = Number(status?.remaining_seconds) || 0;
   const hasEstimate = isUnderway && remainingSeconds > 0;
   const progressPercent = Math.min(100, Math.max(0, Number(job?.progress_percent) || 0));
@@ -136,6 +140,7 @@ export function viewOfStatus(status, secondsSinceReceived, now, isStreamOpen = t
     phaseTitle: status ? described.title : "Waiting",
     tone: isCurrent ? described.tone : "muted",
     note: noteOf(status, phase, connection, isCurrent),
+    startingFilename: isUnderway && !job?.filename ? status.starting_filename : null,
     job: job && {
       name: job.filename || "Unnamed job",
       caption: isUnderway ? "" : `Last job, ${(outcomes[job.outcome ?? ""] ?? outcomes.lost).title.toLowerCase()}`,

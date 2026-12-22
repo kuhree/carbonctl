@@ -7,6 +7,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -37,7 +38,9 @@ func demonstrationModel(t *testing.T) (*simulation.Printer, string, *simulation.
 	t.Helper()
 	filePath := os.Getenv(demonstrationGCodeEnvironment)
 	if filePath == "" {
-		return simulation.New(map[string]int{demonstrationFilename: demonstrationLayers}), demonstrationFilename, nil
+		model := simulation.New(nil)
+		model.AddFile(demonstrationFilename, []byte("; filament_type = PLA\n"+strings.Repeat(";LAYER_CHANGE\nG1 X100 Y100 E1\n", demonstrationLayers)), time.Now())
+		return model, demonstrationFilename, nil
 	}
 	content, err := os.ReadFile(filePath)
 	if err != nil {
@@ -103,7 +106,13 @@ func TestDemonstration(t *testing.T) {
 			return
 		case <-ticker.C:
 			if !started {
-				started = run(ctx, []string{"start", "--filename", filename, "--server", server}, io.Discard, io.Discard) == nil
+				if err := run(ctx, []string{"get-gcode", "--path", filename, "--server", server}, io.Discard, io.Discard); err != nil {
+					continue
+				}
+				if err := run(ctx, []string{"start", "--filename", filename, "--server", server}, io.Discard, io.Discard); err != nil {
+					t.Fatal(err)
+				}
+				started = true
 				continue
 			}
 			isPrinting := false

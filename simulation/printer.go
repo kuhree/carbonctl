@@ -20,7 +20,8 @@ const (
 	// accepts the one after, as seen twice on 2026-12-05.
 	FaultRefuseNextStart Fault = iota + 1
 	// FaultHangAfterStart accepts a start, reports the machine as printing
-	// and never loads the job, as seen on 2026-12-09.
+	// and never loads the job (2026-12-09 and 2026-12-22). Even a stop on
+	// the screen left this status unchanged on 2026-12-22.
 	FaultHangAfterStart
 	// FaultLateTask shows a started job's status at once and its task and
 	// filename only when preparation is over, as seen on 2026-12-12 (50
@@ -29,6 +30,14 @@ const (
 	// FaultPreheatedAfterLastLayer reports "preheated" between the last
 	// layer and "complete", as seen on 2026-12-14 (96 seconds).
 	FaultPreheatedAfterLastLayer
+	// FaultStuckControl accepts a control without a status change, like
+	// the stuck Preparing display after the screen stop on December 22.
+	FaultStuckControl
+	// FaultUnloadError shows error 11 after a CANVAS unload (December 14).
+	FaultUnloadError
+	FaultEmptyFeeder
+	// FaultRefuseEveryStart answers every start with "file not found".
+	FaultRefuseEveryStart
 )
 
 var preparation = []sdcp.PrintStatus{
@@ -64,7 +73,12 @@ func New(files map[string]int) *Printer {
 	return printer
 }
 
-func (printer *Printer) Inject(fault Fault) { printer.faults[fault] = true }
+func (printer *Printer) Inject(fault Fault) {
+	printer.faults[fault] = true
+	if fault == FaultUnloadError {
+		printer.status.Print.ErrorNumber = 11
+	}
+}
 
 func (printer *Printer) Status() sdcp.Status {
 	status := printer.status
@@ -74,6 +88,9 @@ func (printer *Printer) Status() sdcp.Status {
 
 // Send answers one of the print commands as the printer would.
 func (printer *Printer) Send(command sdcp.Command, filename string) sdcp.Acknowledgement {
+	if printer.faults[FaultStuckControl] && command != sdcp.CommandStartPrint {
+		return sdcp.Accepted
+	}
 	print := &printer.status.Print
 	switch command {
 	case sdcp.CommandStartPrint:
@@ -105,6 +122,9 @@ func (printer *Printer) start(filename string) sdcp.Acknowledgement {
 	}
 	stored, found := printer.files[filename]
 	if !found {
+		return 2
+	}
+	if printer.faults[FaultRefuseEveryStart] {
 		return 2
 	}
 	if printer.faults[FaultRefuseNextStart] {

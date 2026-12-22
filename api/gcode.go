@@ -20,6 +20,7 @@ const mediaTypeGCode = "text/x-gcode"
 
 // GCode is the kept G-code of what is printed.
 type GCode interface {
+	Fresh(context.Context, string, gcode.Listed) (gcode.Content, error)
 	Preview(context.Context, string, gcode.Listed, time.Time) (gcode.Content, error)
 	KeptCopy(filePath string, at time.Time) (gcode.Content, error)
 	Get(ctx context.Context, filePath string, at time.Time) (gcode.Content, error)
