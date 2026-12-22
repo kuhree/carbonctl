@@ -1588,6 +1588,70 @@
         ]
       }
     },
+    "/files/gcode/kept": {
+      "get": {
+        "operationId": "get_kept_gcode",
+        "parameters": [
+          {
+            "description": "The file's path, as list_files gives it, such as /local/part.gcode; a bare file name means /local/\u003cname\u003e.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "description": "The file's path, as list_files gives it, such as /local/part.gcode; a bare file name means /local/\u003cname\u003e.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The file as it stood then, such as a job's started_at. Left out: now.",
+            "explode": false,
+            "in": "query",
+            "name": "at",
+            "schema": {
+              "description": "The file as it stood then, such as a job's started_at. Left out: now.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Accept-Encoding",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/x-gcode": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The G-code."
+          },
+          "304": {
+            "description": "The file is the one the If-None-Match header names."
+          }
+        },
+        "summary": "Read saved G-code without contacting the printer",
+        "tags": [
+          "files"
+        ]
+      }
+    },
     "/files/rename": {
       "post": {
         "operationId": "rename_file",

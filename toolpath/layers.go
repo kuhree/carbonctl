@@ -1,0 +1,69 @@
+package toolpath
+
+import "math"
+
+const (
+	maximumCoordinateMillimetres = 10000
+	maximumSegmentsPerLayer      = 50000
+	maximumLayers                = 20000
+	maximumSegments              = 2000000
+	maximumArcPieces             = 128
+	arcStepMillimetres           = 0.5
+)
+
+type Point struct{ X, Y float64 }
+type Segment struct{ From, To Point }
+type Layers struct {
+	Paths     [][]Segment
+	Low, High Point
+}
+
+// Slice keeps only extrusion after the first layer marker, not startup or travel.
+func Slice(text []byte) Layers {
+	var layers Layers
+	count := 0
+	total := scan(text, func(step move) bool {
+		if step.layer == 0 || !step.extrudes {
+			return true
+		}
+		if step.layer > maximumLayers {
+			return false
+		}
+		for len(layers.Paths) < step.layer {
+			layers.Paths = append(layers.Paths, nil)
+		}
+		pieces := 1
+		if step.sweep != 0 {
+			pieces = max(1, int(min(maximumArcPieces, math.Ceil(math.Abs(step.sweep)*step.radius/arcStepMillimetres))))
+		}
+		from := Point{step.from.X, step.from.Y}
+		for piece := 1; piece <= pieces; piece++ {
+			position := step.position(float64(piece) / float64(pieces))
+			to := Point{position.X, position.Y}
+			if count == 0 {
+				layers.Low, layers.High = from, from
+			}
+			for _, p := range []Point{from, to} {
+				if math.IsNaN(p.X+p.Y) || math.Abs(p.X) > maximumCoordinateMillimetres || math.Abs(p.Y) > maximumCoordinateMillimetres {
+					return false
+				}
+				layers.Low = Point{min(layers.Low.X, p.X), min(layers.Low.Y, p.Y)}
+				layers.High = Point{max(layers.High.X, p.X), max(layers.High.Y, p.Y)}
+			}
+			layers.Paths[step.layer-1] = append(layers.Paths[step.layer-1], Segment{from, to})
+			count++
+			if count > maximumSegments || len(layers.Paths[step.layer-1]) > maximumSegmentsPerLayer {
+				return false
+			}
+			from = to
+		}
+		return true
+	})
+	if total == 0 || total > maximumLayers || count == 0 {
+		return Layers{}
+	}
+	for len(layers.Paths) < total {
+		layers.Paths = append(layers.Paths, nil)
+	}
+	return layers
+}

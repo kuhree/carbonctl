@@ -130,3 +130,16 @@ func TestGCodeThatCannotBeGivenSaysWhy(t *testing.T) {
 		t.Errorf("an unreachable printer answered %d %s", answer.Code, answer.Body)
 	}
 }
+
+func TestKeptGCodeNeverFetchesFromPrinter(t *testing.T) {
+	model := simulation.New(nil)
+	model.AddFile("only.gcode", []byte("G1"), epoch)
+	fixture := startKeeping(t, model)
+	fixture.upload("saved.gcode", []byte("G2"))
+	for name, code := range map[string]int{"only": 404, "saved": 200} {
+		response := fixture.call(http.MethodGet, "/files/gcode/kept?path="+name+".gcode", "", nil)
+		if response.Code != code {
+			t.Fatalf("%s: %d", name, response.Code)
+		}
+	}
+}

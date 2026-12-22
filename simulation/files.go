@@ -3,6 +3,8 @@ package simulation
 import (
 	"bytes"
 	"time"
+
+	"git.kuhree.com/kuhree.com/carbonctl/toolpath"
 )
 
 // firstCreatedAt is when a file is created on a printer given no clock.
@@ -34,7 +36,7 @@ func (printer *Printer) now() time.Time {
 // given. Its layers are its ;LAYER_CHANGE markers, and at least one.
 func (printer *Printer) AddFile(name string, content []byte, createdAt time.Time) {
 	printer.files[name] = file{
-		layers:    max(1, bytes.Count(content, []byte(layerMarker))),
+		layers:    max(1, bytes.Count(content, []byte(toolpath.LayerMarker))),
 		content:   bytes.Clone(content),
 		createdAt: createdAt,
 	}

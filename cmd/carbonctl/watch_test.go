@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"math/rand"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -9,7 +11,7 @@ import (
 
 	"git.kuhree.com/kuhree.com/carbonctl/api"
 	"git.kuhree.com/kuhree.com/carbonctl/printer"
-	"git.kuhree.com/kuhree.com/carbonctl/store"
+	"git.kuhree.com/kuhree.com/carbonctl/toolpath"
 )
 
 func texts(lines []watchLine) string {
@@ -18,84 +20,6 @@ func texts(lines []watchLine) string {
 		joined = append(joined, line.Text)
 	}
 	return strings.Join(joined, "\n")
-}
-
-func TestWatchLines(t *testing.T) {
-	at := time.Date(2026, 12, 12, 9, 30, 0, 0, time.UTC)
-	job := printer.Job{TaskID: "task-1", Filename: "part.gcode", CurrentLayer: 21, TotalLayers: 50, Progress: 42}
-	ended := job
-	ended.Outcome = printer.OutcomeComplete
-	printing := api.Status{
-		IsConnected: true, Phase: printer.PhasePrinting, Job: &job, ElapsedSeconds: 600, RemainingSeconds: 3900,
-		Temperatures: api.Temperatures{Nozzle: api.Temperature{Current: 214.6, Target: 220}, Bed: api.Temperature{Current: 60, Target: 60}, Chamber: api.Temperature{Current: 35}},
-	}
-	stale := printing
-	stale.AgeSeconds = 120
-	disconnected := printing
-	disconnected.IsConnected = false
-	complete := api.Status{IsConnected: true, Phase: printer.PhaseComplete, Job: &ended}
-	failed := api.Status{IsConnected: true, Phase: printer.PhaseFailed, ErrorNumber: 7}
-	records := []store.Record{
-		{Sequence: 1, Event: printer.Event{Kind: printer.EventConnected, At: at}},
-		{Sequence: 1, Event: printer.Event{Kind: printer.EventPhaseChanged, At: at, To: printer.PhaseIdle}},
-		{Sequence: 2, Event: printer.Event{Kind: printer.EventJobStarted, At: at.Add(time.Minute), Job: &job}},
-		{Sequence: 3, Event: printer.Event{Kind: printer.EventLayerChanged, At: at.Add(2 * time.Minute), Job: &job}},
-		{Sequence: 4, Event: printer.Event{Kind: printer.EventPhaseChanged, At: at.Add(3 * time.Minute), From: printer.PhasePreparing, To: printer.PhasePrinting}},
-	}
-	for _, test := range []struct {
-		name  string
-		view  watchView
-		width int
-		want  string
-	}{
-		{"before any status", watchView{}, 40, "Waiting          waiting for the printer"},
-		{"the server is gone", watchView{Problem: "connection refused"}, 40, "Waiting       carbonctl is not answering\nconnection refused"},
-		{"printing with events", watchView{Status: &printing, Records: records}, 60, strings.Join([]string{
-			"Printing                                                live",
-			"part.gcode",
-			"████████████████░░░░░░░░░░░░░░░░░░░░░░░  42%  layer 21 of 50",
-			"elapsed 10 min   remaining 1 h 05 min",
-			"",
-			"nozzle 215 of 220 °C   bed 60 of 60 °C   chamber 35 °C",
-			"",
-			"09:33  Printing, after preparing",
-			"09:31  Started part.gcode",
-			"09:30  Idle",
-			"09:30  Connected to the printer",
-		}, "\n")},
-		{"a narrow terminal cuts lines", watchView{Status: &printing}, 24, strings.Join([]string{
-			"Printing            live",
-			"part.gcode",
-			"█░░  42%  layer 21 of 50",
-			"elapsed 10 min   remaini",
-			"",
-			"nozzle 215 of 220 °C   b",
-		}, "\n")},
-		{"a stale status", watchView{Status: &stale}, 40, "Printing" + strings.Repeat(" ", 15) + "no word for 2 min"},
-		{"a disconnected printer", watchView{Status: &disconnected}, 40, "Printing" + strings.Repeat(" ", 11) + "printer not connected"},
-		{"an ended job", watchView{Status: &complete}, 40, "Complete                            live\nLast job: part.gcode\n\nnozzle 0 °C   bed 0 °C   chamber 0 °C"},
-		{"a failure", watchView{Status: &failed}, 40, "Failed                              live\nThe printer reports error 7.\n\nnozzle 0 °C   bed 0 °C   chamber 0 °C"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			lines := watchLines(test.view, test.width)
-			got := texts(lines)
-			if !strings.HasPrefix(got, test.want) {
-				t.Errorf("got\n%s\nwant\n%s", got, test.want)
-			}
-			for _, line := range lines {
-				if len([]rune(line.Text)) > test.width {
-					t.Errorf("the line %q is wider than %d", line.Text, test.width)
-				}
-			}
-		})
-	}
-}
-
-func TestRenderWatchRedrawsFromTheTop(t *testing.T) {
-	screen := renderWatch(watchView{}, 40)
-	if !strings.HasPrefix(screen, escapeHome+escapeBold+"Waiting") || !strings.HasSuffix(screen, escapeClearLine+"\r\n"+escapeClearBelow) {
-		t.Errorf("the screen is %q", screen)
-	}
 }
 
 func TestPlainLine(t *testing.T) {
@@ -166,5 +90,84 @@ func TestWatchPrintsALineForEachChangeWhenNotOnATerminal(t *testing.T) {
 	}
 	if strings.Contains(output.String(), "\x1b") {
 		t.Errorf("watch wrote escape sequences to an output that is not a terminal: %q", output.String())
+	}
+}
+
+func layerView() watchView {
+	job := printer.Job{TaskID: "1", Filename: "gear.gcode", CurrentLayer: 1, TotalLayers: 2, Progress: 42}
+	layers := toolpath.Slice([]byte("M83\n;LAYER_CHANGE\nG1 X10 Y10 E1\n;LAYER_CHANGE\nG1 Y0 E1"))
+	return watchView{Status: &api.Status{IsConnected: true, Phase: printer.PhasePrinting, Job: &job, RemainingSeconds: 600, Temperatures: api.Temperatures{Nozzle: api.Temperature{Current: 214.6, Target: 220}}}, preview: preview{Jobs: []printer.Job{job}, Layers: layers}}
+}
+
+func TestWatchLines(t *testing.T) {
+	view := layerView()
+	check := func(want ...string) {
+		t.Helper()
+		lines := watchLines(view, 79, 24)
+		got := texts(lines)
+		for _, part := range want {
+			if !strings.Contains(got, part) {
+				t.Fatalf("missing %q in %s", part, got)
+			}
+		}
+		if strings.Contains(renderChanges(nil, lines, false), "[36m") || renderChanges(lines, lines, true) != "" {
+			t.Fatal("colour or redraw")
+		}
+	}
+	check("Printing", "42% · layer 1/2", "Est. 10 min left", "215/220°C", "gear.gcode", "◆ nozzle", "10.0 × 10.0 mm", "q quit")
+	view.Layer = 2
+	check("Inspect · layer 2/2")
+	view.Status.Phase = printer.PhaseFailed
+	view.Status.ErrorNumber = 7
+	check("Failed · error 7")
+	view.SilentSeconds = 120
+	check("no word for 2 min")
+	view.Status.IsConnected = false
+	check("Printer offline")
+	view.Problem = "timeout"
+	check("Server offline", "retrying", "timeout")
+	view = watchView{}
+	check("Connecting")
+}
+
+func TestLayerNavigation(t *testing.T) {
+	view := layerView()
+	view.Jobs = append([]printer.Job{{TaskID: "older"}}, view.Jobs...)
+	for i, key := range []byte("hll!kkjlf") {
+		view.selection = view.press(key, len(view.Jobs), view.layer(), len(view.Layers.Paths))
+		want := []selection{{0, 1}, {0, 2}, {0, 2}, {0, 2}, {1, 0}, {1, 0}, {}, {0, 2}, {}}[i]
+		if view.selection != want {
+			t.Fatalf("after %c got %v", key, view.selection)
+		}
+	}
+	if got := texts(drawLayer(view.Layers, 1, 2, 1, nil)); got != "⡠⠊" {
+		t.Fatalf("diagonal %q", got)
+	}
+}
+
+func TestResizeAndInput(t *testing.T) {
+	view := layerView()
+	view.Jobs[0].Filename = "\033[2J\n界"
+	random := rand.New(rand.NewSource(20261222))
+	for range 500 {
+		width, height := 1+random.Intn(maximumColumns), 1+random.Intn(maximumRows)
+		view.selection = view.press("hljkf"[random.Intn(5)], 1, view.layer(), 2)
+		lines := watchLines(view, width, height)
+		if len(lines) != height || view.layer() < 1 || view.layer() > 2 {
+			t.Fatal(view.selection)
+		}
+		for _, line := range lines {
+			if len([]rune(line.Text)) > width || strings.ContainsAny(line.Text, "\033\n界") {
+				t.Fatal(line)
+			}
+		}
+	}
+}
+
+func BenchmarkWatch(b *testing.B) {
+	view := layerView()
+	view.Layers.Paths[0] = slices.Repeat(view.Layers.Paths[0], 1000)
+	for b.Loop() {
+		renderChanges(nil, watchLines(view, 79, 24), true)
 	}
 }
