@@ -101,6 +101,9 @@ func (api *API) registerMachine() {
 			return nil, huma.Error422UnprocessableEntity("name at least one setting to change")
 		}
 		result, err := api.sendAccepted(ctx, sdcp.CommandSetStatus, parameters)
+		if err == nil && parameters.NozzleTarget != nil {
+			result.Note = api.config.Source.State().HeldNote
+		}
 		return &commandOutput{Body: result}, err
 	})
 	huma.Register(api.huma, huma.Operation{

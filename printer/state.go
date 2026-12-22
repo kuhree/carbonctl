@@ -39,9 +39,14 @@ type State struct {
 	ObservedAt       time.Time
 	QuietSince       time.Time
 	StartingFilename string
-	Phase            Phase
-	Status           sdcp.Status
-	Job              Job
+	// HeldNote, RestartNeeded and StopNote are carbonctl's own knowledge, not
+	// the printer's status; Observe leaves them empty.
+	HeldNote      string
+	RestartNeeded bool
+	StopNote      string
+	Phase         Phase
+	Status        sdcp.Status
+	Job           Job
 }
 
 type EventKind string

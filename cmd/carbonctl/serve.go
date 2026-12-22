@@ -110,7 +110,7 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 		return err
 	}
 	defer events.Close()
-	printerService, err := service.New(ctx, service.Config{Store: events})
+	printerService, err := service.New(ctx, service.Config{Store: events, HomePath: filepath.Join(config.stateDirectory, "home.json")})
 	if err != nil {
 		return err
 	}

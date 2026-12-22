@@ -34,6 +34,9 @@ type Config struct {
 	StartConfirmationTimeout time.Duration
 	// StartResendDelay is printer.StartResendDelay unless a test says otherwise.
 	StartResendDelay time.Duration
+	// HomePath keeps a running Home and its held request across restarts of
+	// carbonctl; empty keeps them in memory.
+	HomePath string
 }
 
 type Service struct {
@@ -46,6 +49,13 @@ type Service struct {
 	state       printer.State
 	attributes  sdcp.Attributes
 	subscribers map[chan Update]struct{}
+
+	homing       homing
+	offlineSince time.Time
+	// startedAt is when the last start was accepted; stopPending says a stop
+	// was accepted since, while preparing.
+	startedAt   time.Time
+	stopPending bool
 }
 
 // Update is what a subscriber gets after each status the printer sends: the
@@ -93,6 +103,9 @@ func New(ctx context.Context, config Config) (*Service, error) {
 		config: config, state: printer.State{Job: printer.JobFrom(events)},
 		subscribers: map[chan Update]struct{}{},
 	}
+	if err := service.loadHoming(); err != nil {
+		return nil, err
+	}
 	service.instruments, err = newInstruments(config.MeterProvider, service)
 	return service, err
 }
@@ -107,7 +120,7 @@ func (service *Service) SetRequester(requester Requester) {
 func (service *Service) State() printer.State {
 	service.mutex.Lock()
 	defer service.mutex.Unlock()
-	return service.state
+	return service.current()
 }
 
 func (service *Service) Attributes() sdcp.Attributes {
@@ -123,6 +136,8 @@ func (service *Service) HandleMessage(at time.Time, message sdcp.Message) {
 		service.mutex.Lock()
 		next, events := printer.Observe(service.state, at, message.Status)
 		service.state = next
+		service.observe(at)
+		next = service.current()
 		service.mutex.Unlock()
 		service.publish(Update{State: next, Records: service.record(events)})
 	case sdcp.AttributesReport:
@@ -141,6 +156,10 @@ func (service *Service) HandleDisconnect(at time.Time) {
 	service.mutex.Lock()
 	next, events := printer.Disconnect(service.state, at)
 	service.state = next
+	if service.offlineSince.IsZero() {
+		service.offlineSince = at
+	}
+	next = service.current()
 	service.mutex.Unlock()
 	service.publish(Update{State: next, Records: service.record(events)})
 }
@@ -190,6 +209,7 @@ func (service *Service) KeepFresh(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
+		service.Advance(ctx)
 		state := service.State()
 		if !state.Connected || service.config.Now().Sub(state.ObservedAt) < StatusRefreshInterval {
 			continue
@@ -204,7 +224,7 @@ func (service *Service) KeepFresh(ctx context.Context) {
 // now (printer.Permit). The printer's own refusal comes back as a Response.
 func (service *Service) Send(ctx context.Context, command sdcp.Command, parameters any) (sdcp.Response, error) {
 	service.mutex.Lock()
-	state, requester := service.state, service.config.Requester
+	state, requester := service.current(), service.config.Requester
 	service.mutex.Unlock()
 	if err := printer.Permit(state, service.config.Now(), command); err != nil {
 		service.instruments.countGuarded(ctx, command)
@@ -214,7 +234,27 @@ func (service *Service) Send(ctx context.Context, command sdcp.Command, paramete
 	if command == sdcp.CommandStopPrint || command == sdcp.CommandPausePrint {
 		service.interrupts.Add(1)
 	}
-	return requester.Request(ctx, command, parameters)
+	if command == sdcp.CommandSetStatus {
+		left, send := service.hold(parameters)
+		if !send {
+			return sdcp.Response{Command: command, Acknowledgement: sdcp.Accepted}, nil
+		}
+		parameters = left
+	}
+	undo := func() {}
+	if command == sdcp.CommandHomeAxis {
+		undo = service.beginHome()
+	}
+	response, err := requester.Request(ctx, command, parameters)
+	if err == nil && response.Acknowledgement != sdcp.Accepted {
+		undo()
+	}
+	if command == sdcp.CommandStopPrint && err == nil && response.Acknowledgement == sdcp.Accepted && state.Phase == printer.PhasePreparing {
+		service.mutex.Lock()
+		service.stopPending = true
+		service.mutex.Unlock()
+	}
+	return response, err
 }
 
 func (service *Service) Records(ctx context.Context, query store.Query) ([]store.Record, error) {

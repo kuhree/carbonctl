@@ -65,6 +65,9 @@ func Permit(state State, now time.Time, command sdcp.Command) error {
 	if state.Status.Print.ErrorNumber != 0 && PrintCommand(command) {
 		return Refusal{command, fmt.Sprintf("printer error %d; clear it on the printer", state.Status.Print.ErrorNumber)}
 	}
+	if state.RestartNeeded && command == sdcp.CommandStartPrint {
+		return Refusal{command, RestartReason}
+	}
 	if state.PreparationStalled() && PrintCommand(command) {
 		return Refusal{command, "the last start stalled with no heat, movement or print status for a minute; the printer needs a restart"}
 	}

@@ -361,3 +361,25 @@ func TestTheJobUnderwayGaugeHoldsWhileThePrinterIsAway(t *testing.T) {
 		t.Fatalf("disconnected, progress is still reported: %v", got)
 	}
 }
+
+func TestAHeldNozzleRequestOutlastsCarbonctl(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "home.json")
+	now := time.Date(2026, 12, 22, 20, 0, 31, 0, time.UTC)
+	config := Config{Store: store.NewMemory(), Now: func() time.Time { return now }, HomePath: path}
+	first, err := New(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.beginHome()
+	off := 0.0
+	if _, send := first.hold(sdcp.SetStatus{NozzleTarget: &off}); send {
+		t.Fatal("not held")
+	}
+	second, err := New(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home := second.homing.Home; home == nil || home.Held == nil || *home.Held != 0 {
+		t.Fatalf("lost: %+v", second.homing)
+	}
+}

@@ -41,6 +41,10 @@ func (api *API) registerCommands() {
 			parameters = input.Body.Parameters
 		}
 		response, err := api.send(ctx, sdcp.Command(input.Command), parameters)
-		return &commandOutput{Body: resultOf(response)}, err
+		result := resultOf(response)
+		if err == nil && command == sdcp.CommandSetStatus {
+			result.Note = api.config.Source.State().HeldNote
+		}
+		return &commandOutput{Body: result}, err
 	})
 }

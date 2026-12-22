@@ -76,6 +76,7 @@ async function attempt(control, identity, given) {
   try {
     const result = await call(identity, given);
     if (result?.outcome === "working") showNotice(`Working: ${result.evidence}`);
+    if (result?.note) showNotice(result.note);
     if (result?.is_pending) showNotice("Stop accepted, not acted on yet");
     else if (result?.before && result?.phase) showNotice(`${result.before} → ${result.phase}`);
     return result ?? null;

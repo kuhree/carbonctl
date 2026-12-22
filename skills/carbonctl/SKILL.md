@@ -46,6 +46,7 @@ List the operations from the live server and call only what it lists.
 3. A call that fails says why. `the printer refused ...` is the printer's own answer: read the status and report it; do not retry blindly.
 4. A conflict that names a guard (moving an axis, homing, or starting a print while one is underway) is carbonctl refusing before anything was sent. Do not look for a way around it.
 5. `set_machine_settings` changes the temperature targets, fans, light or print speed that you give and leaves the rest; it works during a print. `move_axis` and `home_axes` are for an idle printer.
+6. While a Home runs, a nozzle target under 140 °C is held and applied when the Home ends; the answer carries a `note`. An unfinished Home likely blocks the next start (seen 2026-12-22, not proven). A Home not past its heating after 3 minutes sets `restart_reason`, and starts are refused until the printer is restarted. A stop accepted while leveling shows `stop_note`; do not send it again.
 6. `delete_files` and `delete_history` cannot be undone: name what you will delete and get the owner's word.
 7. After any command, read the status again and report the phase you see.
 
