@@ -20,6 +20,7 @@ const mediaTypeGCode = "text/x-gcode"
 
 // GCode is the kept G-code of what is printed.
 type GCode interface {
+	Preview(context.Context, string, gcode.Listed, time.Time) (gcode.Content, error)
 	KeptCopy(filePath string, at time.Time) (gcode.Content, error)
 	Get(ctx context.Context, filePath string, at time.Time) (gcode.Content, error)
 	Keep(ctx context.Context, name string, content io.Reader) error
@@ -27,6 +28,8 @@ type GCode interface {
 
 type gcodeInput struct {
 	Path           string    `query:"path" required:"true" doc:"The file's path, as list_files gives it, such as /local/part.gcode; a bare file name means /local/<name>."`
+	CreatedAt      time.Time `query:"created_at" doc:"Together with size_bytes, require the version in list_files."`
+	Bytes          int64     `query:"size_bytes" minimum:"0"`
 	At             time.Time `query:"at" doc:"The file as it stood then, such as a job's started_at. Left out: now."`
 	IfNoneMatch    string    `header:"If-None-Match"`
 	AcceptEncoding string    `header:"Accept-Encoding"`
@@ -41,6 +44,7 @@ func (api *API) keep(ctx context.Context, name string, content []byte) {
 }
 
 func (api *API) registerGCode() {
+	api.registerThumbnail()
 	responses := binary("The G-code.", mediaTypeGCode)
 	responses["304"] = &huma.Response{Description: "The file is the one the If-None-Match header names."}
 	api.registerFile(huma.Operation{
@@ -52,7 +56,7 @@ func (api *API) registerGCode() {
 	api.registerFile(huma.Operation{
 		OperationID: "get_gcode", Method: http.MethodGet, Path: "/files/gcode", Tags: []string{"files"},
 		Summary:     "Read a file's G-code",
-		Description: "The text of a file, from the server's kept copy or read from the printer and then kept. The read is slow on purpose, so a large file that is not yet kept can take minutes. When the printer is unreachable, a kept copy serves.",
+		Description: "The text of a file, from the server's kept copy or read from the printer and then kept. New reads require an idle printer. The read is slow on purpose, so a large file that is not yet kept can take minutes. When the printer is unreachable, a kept copy serves.",
 		Responses:   responses,
 	}, func(ctx context.Context, path string, at time.Time) (gcode.Content, error) {
 		return api.config.GCode.Get(ctx, path, at)
@@ -64,7 +68,13 @@ func (api *API) registerFile(operation huma.Operation, get func(context.Context,
 		if api.config.GCode == nil {
 			return nil, huma.Error501NotImplemented("this server keeps no G-code")
 		}
-		content, err := get(ctx, input.Path, input.At)
+		var content gcode.Content
+		var err error
+		if operation.OperationID == "get_gcode" && !input.CreatedAt.IsZero() {
+			content, err = api.config.GCode.Preview(ctx, input.Path, gcode.Listed{Bytes: input.Bytes, CreatedAt: input.CreatedAt}, input.At)
+		} else {
+			content, err = get(ctx, input.Path, input.At)
+		}
 		if err != nil {
 			return nil, gcodeProblem(err)
 		}
@@ -77,6 +87,8 @@ func (api *API) registerFile(operation huma.Operation, get func(context.Context,
 
 func gcodeProblem(err error) error {
 	switch {
+	case errors.Is(err, gcode.ErrBusy):
+		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, gcode.ErrPath):
 		return huma.Error422UnprocessableEntity(err.Error())
 	case errors.Is(err, gcode.ErrNotKept):

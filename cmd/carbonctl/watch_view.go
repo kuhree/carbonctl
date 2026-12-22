@@ -15,6 +15,7 @@ const (
 	// the printer has gone quiet. The server refreshes it every few seconds.
 	watchStaleAfterSeconds = 15
 	watchEventsShown       = 6
+	recentJobsMaximum      = 6
 	watchWidthDefault      = 80
 )
 
@@ -253,12 +254,27 @@ func previewLines(view watchView, width, height int) []watchLine {
 	lines := []watchLine{{name, styleBold}}
 	total := len(view.Layers.Paths)
 	if total == 0 {
-		return append(lines, watchLine{view.Message, styleDim})
+		lines = append(lines, watchLine{view.Message, styleDim})
+		if !job.Active() && len(view.Jobs) > 1 {
+			lines = append(lines, watchLine{"Recent jobs · k/j to inspect", styleBold})
+			for offset := 0; offset < min(len(view.Jobs), recentJobsMaximum); offset++ {
+				other := view.Jobs[len(view.Jobs)-1-offset]
+				if offset != view.Offset {
+					lines = append(lines, watchLine{safeText(string(other.Outcome) + " · " + other.Filename), stylePlain})
+				}
+			}
+		}
+		return lines
 	}
 	layer := view.layer()
 	label := "Plan"
 	var head *api.Position
-	if view.Layer != 0 || view.Offset > 0 {
+	if view.Layer == 0 && !job.Active() {
+		label = "Longest extrusion path"
+		if width < compactColumns {
+			label = "Longest path"
+		}
+	} else if view.Layer != 0 || view.Offset > 0 {
 		label = "Inspect"
 	} else if job.Active() && job.CurrentLayer == layer && view.Status != nil && view.Status.Job != nil && view.Status.Job.TaskID == job.TaskID && connectionText(view) == "live" {
 		label = "Plan · ◆ nozzle"
@@ -355,7 +371,9 @@ func plainLine(view watchView) string {
 	if !status.IsConnected {
 		line = "printer not connected, last seen " + line
 	}
-	if status.Job != nil {
+	if job := status.Job; job != nil && job.Outcome != printer.OutcomeNone {
+		line += ": " + job.Filename + ", " + string(job.Outcome)
+	} else if status.Job != nil {
 		line += fmt.Sprintf(": %s, layer %d of %d, %.0f%%", status.Job.Filename, status.Job.CurrentLayer, status.Job.TotalLayers, status.Job.Progress)
 	}
 	return line

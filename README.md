@@ -40,10 +40,23 @@ printer is doing, its temperatures and events, and the controls the API
 offers. `carbonctl watch` shows the same status in a terminal and redraws as
 it changes; piped, it prints one line for each change.
 
+In Files, choose a picture to turn the planned part by dragging or using
+arrow keys. The dimensions are the span of the extrusion paths, including
+supports, not the finished part's exact size. Download is in the preview;
+Start stays outside and asks for confirmation. Jobs use saved pictures.
+
+`get-thumbnail --path part.gcode` returns the slicer's PNG or a projection
+of the layers (up to 64 MiB of G-code). The server caches 128 pictures by
+content. It reads missing files only while idle, one at a time at up to
+512 KiB/s, and keeps up to 512 MiB compressed. Refresh Files once idle if
+a picture was unavailable. A print started elsewhere may not have a saved
+copy until the printer returns to idle.
+
 In a UTF-8 terminal, watch draws the planned extrusion on the reported layer
 from the server's saved G-code. The diamond marks the reported nozzle position
 when it is in view, not an estimate of how much has printed. With no print
-underway it opens the last job. The read-only keys are:
+underway it opens the layer with the longest extrusion path of the last
+job, or lists recent jobs if its file is unavailable. The read-only keys are:
 
 - `h` / `l`: previous / next layer. The top line still follows the printer.
 - `k` / `j`: older / newer job among the last 50.

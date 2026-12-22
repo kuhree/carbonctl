@@ -1525,7 +1525,7 @@
     },
     "/files/gcode": {
       "get": {
-        "description": "The text of a file, from the server's kept copy or read from the printer and then kept. The read is slow on purpose, so a large file that is not yet kept can take minutes. When the printer is unreachable, a kept copy serves.",
+        "description": "The text of a file, from the server's kept copy or read from the printer and then kept. New reads require an idle printer. The read is slow on purpose, so a large file that is not yet kept can take minutes. When the printer is unreachable, a kept copy serves.",
         "operationId": "get_gcode",
         "parameters": [
           {
@@ -1537,6 +1537,27 @@
             "schema": {
               "description": "The file's path, as list_files gives it, such as /local/part.gcode; a bare file name means /local/\u003cname\u003e.",
               "type": "string"
+            }
+          },
+          {
+            "description": "Together with size_bytes, require the version in list_files.",
+            "explode": false,
+            "in": "query",
+            "name": "created_at",
+            "schema": {
+              "description": "Together with size_bytes, require the version in list_files.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "size_bytes",
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -1601,6 +1622,27 @@
             "schema": {
               "description": "The file's path, as list_files gives it, such as /local/part.gcode; a bare file name means /local/\u003cname\u003e.",
               "type": "string"
+            }
+          },
+          {
+            "description": "Together with size_bytes, require the version in list_files.",
+            "explode": false,
+            "in": "query",
+            "name": "created_at",
+            "schema": {
+              "description": "Together with size_bytes, require the version in list_files.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "size_bytes",
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
             }
           },
           {
@@ -1688,6 +1730,90 @@
           }
         },
         "summary": "Rename a file on the printer",
+        "tags": [
+          "files"
+        ]
+      }
+    },
+    "/files/thumbnail": {
+      "get": {
+        "description": "The slicer's PNG or a projection of the planned layers. Missing files are read one at a time only while idle.",
+        "operationId": "get_thumbnail",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A job's started_at. Only a saved copy is used.",
+            "explode": false,
+            "in": "query",
+            "name": "at",
+            "schema": {
+              "description": "A job's started_at. Only a saved copy is used.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Together with size_bytes, the version in list_files.",
+            "explode": false,
+            "in": "query",
+            "name": "created_at",
+            "schema": {
+              "description": "Together with size_bytes, the version in list_files.",
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "size_bytes",
+            "schema": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/png": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The part.",
+            "headers": {
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "See a part from its G-code",
         "tags": [
           "files"
         ]

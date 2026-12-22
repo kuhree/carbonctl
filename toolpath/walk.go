@@ -79,6 +79,9 @@ func scan(text []byte, visit func(move) bool) int {
 			walk.layers++
 			continue
 		}
+		if strings.HasPrefix(line, "EXCLUDE_OBJECT_DEFINE ") {
+			continue
+		}
 		command, _, _ := strings.Cut(line, ";")
 		const maximumCommandBytes = 4096
 		if len(command) > maximumCommandBytes {

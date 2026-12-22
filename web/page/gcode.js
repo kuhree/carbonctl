@@ -282,6 +282,8 @@ class Reader {
       if (!this.hasCounter) this.startLayer(this.layer + 1);
     } else if (text.startsWith("Z:")) this.layerHeights[this.layer + (this.hasCounter ? 1 : 0)] = Number(text.slice(2)) || 0;
     else if (text.startsWith(" filament_colour =")) this.colours = text.slice(18).split(";").map((colour) => colour.trim());
+    else if (text.startsWith(" filament_type = ")) this.material = text.slice(17).trim();
+    else if (text.includes("total filament used [g] = ")) this.grams = Number(text.split("total filament used [g] = ")[1]);
     else if (text.startsWith(" estimated printing time (normal mode) =")) this.totalSeconds = durationOf(text.slice(40));
   }
 
@@ -477,6 +479,9 @@ export function readGcode(bytes) {
   const times = stretch(reader.times.done(), reader.anchors, reader.totalSeconds);
   return {
     layerCount: reader.layer,
+    estimatedSeconds: reader.totalSeconds,
+    material: reader.material,
+    grams: reader.grams,
     layerMoves: Uint32Array.from([...reader.layerMoves, reader.points.length]),
     layerHeights: Float32Array.from({ length: reader.layer + 1 }, (_, layer) => reader.layerHeights[layer] ?? 0),
     points: reader.points.done(),

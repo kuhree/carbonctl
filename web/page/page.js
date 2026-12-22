@@ -1,4 +1,5 @@
 import { listedOperations, pathOf, requestOf, settingNames } from "./operations.js";
+import { Model, pictureButton } from "./model.js";
 import { PreviewControls } from "./preview-controls.js";
 import { Preview } from "./preview.js";
 import {
@@ -20,6 +21,8 @@ const noticesShownMaximum = 3;
 const redrawIntervalMilliseconds = 1000;
 const settingHoldMilliseconds = 6000;
 const openAPIPath = "/openapi.json";
+
+const model = new Model(document.querySelector("#model"));
 
 const state = {
   listed: new Set(),
@@ -176,6 +179,7 @@ function renderStatus() {
 }
 
 function renderRows(listSelector, emptySelector, rows) {
+  for (const picture of findAll(`${listSelector} .picture`)) picture.disconnect();
   find(listSelector).replaceChildren(...rows);
   if (emptySelector) find(emptySelector).hidden = rows.length > 0;
 }
@@ -231,6 +235,7 @@ async function loadJobs() {
     jobs.map((job) => {
       const described = describeJob(job);
       const item = row(described.name, described.detail, described.tone);
+      if (job.outcome && job.filename) addPicture(item, described.name, { filename: job.filename, at: job.started_at });
       item.append(element("span", "outcome", described.outcomeText));
       if (job.outcome && job.filename && state.listed.has("get_gcode")) item.append(replayButton(job, described.name));
       return item;
@@ -268,9 +273,16 @@ async function loadPrinter() {
   renderStatus();
 }
 
+function addPicture(item, name, given) {
+  if (!state.listed.has("get_thumbnail") || !state.listed.has("get_gcode")) return;
+  const picture = pictureButton(name, pathOf("get_thumbnail", given), (image) => model.open(name, pathOf("get_gcode", given), image));
+  item.prepend(picture);
+}
+
 function fileRow(file) {
   const described = describeFile(file);
   const item = row(described.name, described.detail);
+  if (!file.is_folder && /\.gcode$/i.test(file.name)) addPicture(item, described.name, { file });
   const buttons = element("div", "row-buttons");
   if (state.listed.has("start")) {
     const start = element("button", "button small primary", "Start");
