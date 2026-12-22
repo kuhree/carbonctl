@@ -37,6 +37,7 @@ func (s selection) press(key byte, jobs, layer, total int) selection {
 }
 
 type preview struct {
+	browser
 	selection
 	Jobs    []printer.Job
 	Layers  toolpath.Layers
@@ -44,6 +45,9 @@ type preview struct {
 }
 
 func (p preview) job() printer.Job {
+	if p.page == fileModel || p.page == fileLayer {
+		return p.fileJob()
+	}
 	if p.Offset >= len(p.Jobs) {
 		return printer.Job{}
 	}
@@ -55,7 +59,7 @@ func (p preview) layer() int {
 		return p.Layer
 	}
 	job := p.job()
-	if !job.Active() && p.Layers.Overview > 0 {
+	if (p.page == fileLayer || !job.Active()) && p.Layers.Overview > 0 {
 		return p.Layers.Overview
 	}
 	return max(1, min(job.CurrentLayer, len(p.Layers.Paths)))

@@ -255,12 +255,12 @@ func previewLines(view watchView, width, height int) []watchLine {
 	total := len(view.Layers.Paths)
 	if total == 0 {
 		lines = append(lines, watchLine{view.Message, styleDim})
-		if !job.Active() && len(view.Jobs) > 1 {
+		if view.page == jobsPage && !job.Active() && len(view.Jobs) > 1 {
 			lines = append(lines, watchLine{"Recent jobs · k/j to inspect", styleBold})
 			for offset := 0; offset < min(len(view.Jobs), recentJobsMaximum); offset++ {
 				other := view.Jobs[len(view.Jobs)-1-offset]
 				if offset != view.Offset {
-					lines = append(lines, watchLine{safeText(string(other.Outcome) + " · " + other.Filename), stylePlain})
+					lines = append(lines, watchLine{safeText(string(other.Outcome)) + " · " + safeText(other.Filename), stylePlain})
 				}
 			}
 		}
@@ -269,7 +269,7 @@ func previewLines(view watchView, width, height int) []watchLine {
 	layer := view.layer()
 	label := "Plan"
 	var head *api.Position
-	if view.Layer == 0 && !job.Active() {
+	if view.Layer == 0 && (view.page == fileLayer || !job.Active()) {
 		label = "Longest extrusion path"
 		if width < compactColumns {
 			label = "Longest path"
@@ -293,6 +293,25 @@ func previewLines(view watchView, width, height int) []watchLine {
 }
 
 func watchLines(view watchView, width, height int) []watchLine {
+	switch view.page {
+	case filesPage:
+		return pageLines(view.directory(width, height), "↑/↓ move   Enter open 3D   Backspace back   f follow   q quit", width, height)
+	case fileModel, jobModel:
+		lines := []watchLine{{"3D · " + safeText(view.job().Filename), styleBold}}
+		p := view.Layers
+		if len(p.Paths) == 0 {
+			lines = append(lines, watchLine{view.Message, styleDim})
+		} else {
+			size := fmt.Sprintf("%.1f × %.1f × %.1f mm · %d layers", p.High.X-p.Low.X, p.High.Y-p.Low.Y, p.HeightMillimetres, len(p.Paths))
+			lines = append(lines, watchLine{size, stylePlain}, watchLine{view.estimate, stylePlain})
+			if height > 4 {
+				lines = append(lines, modelLines(p, view.rotation, width, height-4)...)
+			}
+		}
+		return pageLines(lines, "←/→ turn   ↑/↓ tilt   m layers   Backspace back   f follow   q quit", width, height)
+	case fileLayer:
+		return pageLines(previewLines(view, width, height-1), "h/l layer   m 3D   Backspace files   f follow   q quit", width, height)
+	}
 	lines := summary(view, width)
 	recent := events(view, watchEventsShown, width)
 	if height >= watchHeightDefault {
@@ -307,10 +326,13 @@ func watchLines(view watchView, width, height int) []watchLine {
 		lines = append(lines, watchLine{})
 		lines = append(lines, recent...)
 	}
-	help := "h/l layer   k/j older/newer   f follow   q quit"
+	help := "b files   m 3D   h/l layer   k/j older/newer   f follow   q quit"
 	if width < compactColumns {
-		help = "q quit  h/l layer  k/j job  f follow"
+		help = "q quit  b files  m 3D  h/l layer  k/j job  f follow"
 	}
+	return pageLines(lines, help, width, height)
+}
+func pageLines(lines []watchLine, help string, width, height int) []watchLine {
 	lines = lines[:min(len(lines), height)]
 	if height > 1 {
 		for len(lines) < height {
