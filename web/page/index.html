@@ -209,6 +209,20 @@
       </div>
     </main>
 
+    <dialog id="model" aria-labelledby="model-name">
+      <form method="dialog" class="panel-heading">
+        <h2 id="model-name"></h2>
+        <button class="button" autofocus>Close</button>
+      </form>
+      <div class="part-picture">
+        <img alt="" hidden />
+        <canvas tabindex="0" aria-label="Planned part. Use arrow keys to turn." hidden></canvas>
+      </div>
+      <p class="quiet" role="status"></p>
+      <dl class="facts"></dl>
+      <a class="button" download>Download G-code</a>
+    </dialog>
+
     <dialog id="confirmation" class="confirmation">
       <form method="dialog">
         <h2 id="confirmation-title"></h2>

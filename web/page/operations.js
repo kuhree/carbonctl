@@ -4,7 +4,13 @@ const bytes = "application/octet-stream";
 // Every call the page makes, by the operation's identity in /openapi.json.
 // `body` turns the page's own arguments into the request body; `path` may be
 // a function of them. An operation the server does not list is not offered.
+function fileQuery({ filename, at, file }) {
+  if (!file) return new URLSearchParams({ path: filename, at });
+  return new URLSearchParams({ path: file.path, created_at: file.created_at, size_bytes: file.size_bytes });
+}
+
 export const operations = {
+  get_thumbnail: { method: "GET", path: (given) => `/files/thumbnail?${fileQuery(given)}` },
   get_printer: { method: "GET", path: "/printer" },
   list_events: { method: "GET", path: (given) => `/events?newest=true&limit=${given.limit}` },
   list_jobs: { method: "GET", path: "/jobs" },
@@ -25,7 +31,7 @@ export const operations = {
   list_files: { method: "GET", path: "/files" },
   get_gcode: {
     method: "GET",
-    path: (given) => `/files/gcode?${new URLSearchParams({ path: `/local/${given.filename}`, at: given.at })}`,
+    path: (given) => `/files/gcode?${fileQuery(given)}`,
   },
   upload_file: {
     method: "PUT",

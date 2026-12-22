@@ -42,7 +42,7 @@ type Updates interface {
 }
 
 // FollowJobs subscribes at once and returns the loop that keeps the file of
-// every job that starts, until the context ends.
+// the latest job once idle, until the context ends.
 func (library *Library) FollowJobs(source Updates) func(ctx context.Context) {
 	updates, cancel := source.Subscribe()
 	return func(ctx context.Context) {
@@ -52,7 +52,7 @@ func (library *Library) FollowJobs(source Updates) func(ctx context.Context) {
 		defer worker.Wait()
 		defer close(started)
 		defer func() { cancel() }()
-		waiting := ""
+		waiting, pending := "", ""
 		for {
 			select {
 			case <-ctx.Done():
@@ -64,13 +64,17 @@ func (library *Library) FollowJobs(source Updates) func(ctx context.Context) {
 				}
 				var filename string
 				waiting, filename = Follow(waiting, update.Records, update.State.Job)
-				if filename == "" {
+				if filename != "" {
+					pending = filename
+				}
+				if pending == "" || !canRead(update.State, library.config.Now()) {
 					continue
 				}
 				select {
-				case started <- filename:
+				case started <- pending:
+					pending = ""
 				default:
-					library.config.Logger.WarnContext(ctx, "a started job's file is not kept: too many are waiting", "file", filename)
+					library.config.Logger.WarnContext(ctx, "a started job's file is not kept: too many are waiting", "file", pending)
 				}
 			}
 		}

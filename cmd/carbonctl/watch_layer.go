@@ -55,8 +55,8 @@ func (p preview) layer() int {
 		return p.Layer
 	}
 	job := p.job()
-	if job.Outcome == printer.OutcomeComplete {
-		return len(p.Layers.Paths)
+	if !job.Active() && p.Layers.Overview > 0 {
+		return p.Layers.Overview
 	}
 	return max(1, min(job.CurrentLayer, len(p.Layers.Paths)))
 }

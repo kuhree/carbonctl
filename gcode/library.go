@@ -14,10 +14,12 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"git.kuhree.com/kuhree.com/carbonctl/printer"
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
 )
 
 var (
+	ErrBusy = errors.New("file reads need a connected, idle printer")
 	// ErrPath says the path is not a file in the printer's own storage.
 	ErrPath = errors.New("only files under " + sdcp.LocalDirectory + "/ are read")
 	// ErrNotKept says no copy is kept and the printer does not have the file.
@@ -31,6 +33,7 @@ var noTime time.Time
 
 // Requester sends a command to the printer: the service.
 type Requester interface {
+	State() printer.State
 	Send(ctx context.Context, command sdcp.Command, parameters any) (sdcp.Response, error)
 }
 
@@ -118,7 +121,7 @@ func (library *Library) Get(ctx context.Context, filePath string, at time.Time) 
 	case err != nil:
 		return Content{}, err
 	case verdict == ReadFromPrinter:
-		return library.readOnce(ctx, name, *listed, at)
+		return library.readOnce(ctx, name, *listed, at, false)
 	case verdict == Kept:
 		return library.open(chosen)
 	case listErr != nil:
@@ -166,7 +169,7 @@ func (library *Library) listed(ctx context.Context, name string) (*Listed, error
 
 // readOnce waits for its turn, and reads only if the read before it did not
 // keep this file. When the printer cannot give it, an older copy serves.
-func (library *Library) readOnce(ctx context.Context, name string, listed Listed, at time.Time) (Content, error) {
+func (library *Library) readOnce(ctx context.Context, name string, listed Listed, at time.Time, exact bool) (Content, error) {
 	select {
 	case library.reading <- struct{}{}:
 	case <-ctx.Done():
@@ -184,13 +187,45 @@ func (library *Library) readOnce(ctx context.Context, name string, listed Listed
 	if err == nil {
 		return library.open(read)
 	}
-	if !errors.Is(err, ErrUnreachable) && !errors.Is(err, ErrNotKept) {
+	if exact || !errors.Is(err, ErrUnreachable) && !errors.Is(err, ErrNotKept) {
 		return Content{}, err
 	}
 	if chosen, verdict, chooseErr := library.choose(name, nil, at); chooseErr == nil && verdict == Kept {
 		return library.open(chosen)
 	}
 	return Content{}, err
+}
+
+// Preview uses a matching saved version without asking the printer to list
+// the directory again. A historical picture never substitutes today's file.
+func (library *Library) Preview(ctx context.Context, filePath string, listed Listed, at time.Time) (Content, error) {
+	name, ok := NameOf(filePath)
+	if !ok || !IsGCode(name) {
+		return Content{}, ErrPath
+	}
+	if !at.IsZero() {
+		return library.KeptCopy(filePath, at)
+	}
+	if !listed.CreatedAt.IsZero() {
+		chosen, verdict, err := library.choose(name, &listed, noTime)
+		if err != nil {
+			return Content{}, err
+		}
+		if verdict == Kept {
+			return library.open(chosen)
+		}
+	}
+	if !library.idle() {
+		return Content{}, ErrBusy
+	}
+	entry, err := library.listed(ctx, name)
+	if err != nil {
+		return Content{}, ErrUnreachable
+	}
+	if entry == nil || !listed.CreatedAt.IsZero() && (entry.Bytes != listed.Bytes || !entry.CreatedAt.Equal(listed.CreatedAt)) {
+		return Content{}, ErrNotKept
+	}
+	return library.readOnce(ctx, name, *entry, noTime, true)
 }
 
 // KeptCopy never lists or reads files on the printer.

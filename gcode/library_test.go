@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"git.kuhree.com/kuhree.com/carbonctl/printer"
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
 	"git.kuhree.com/kuhree.com/carbonctl/session"
 	"git.kuhree.com/kuhree.com/carbonctl/simulation"
@@ -20,9 +21,12 @@ import (
 
 // hosted sends commands to the printer the host serves.
 type hosted struct {
-	host *simulation.Host
-	down bool
+	host  *simulation.Host
+	down  bool
+	state printer.State
 }
+
+func (h *hosted) State() printer.State { return h.state }
 
 func (hosted *hosted) Send(ctx context.Context, command sdcp.Command, parameters any) (response sdcp.Response, err error) {
 	if hosted.down {
@@ -55,7 +59,7 @@ func start(t *testing.T, model *simulation.Printer) *fixture {
 	t.Helper()
 	host := simulation.NewHost(model)
 	t.Cleanup(host.Close)
-	fixture := &fixture{printer: &hosted{host: host}, http: &counting{}}
+	fixture := &fixture{printer: &hosted{host: host, state: printer.State{Connected: true, Phase: printer.PhaseIdle, ObservedAt: epoch}}, http: &counting{}}
 	library, err := New(Config{
 		Store: open(t, t.TempDir(), epoch), Printer: fixture.printer, BaseURL: "http://" + host.Address(),
 		HTTP: &http.Client{Transport: fixture.http}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -176,5 +180,51 @@ func TestAKeptCopyServesWhenThePrinterCannot(t *testing.T) {
 	}
 	if _, err := fixture.get("/usb/a.gcode"); !errors.Is(err, ErrPath) {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestPreviewRequiresIdleOnlyForNewReads(t *testing.T) {
+	name := "part.gcode"
+	body := strings.Repeat("G1 X10 E1\n", 10000)
+	f := start(t, withFile(name, body))
+	listed := Listed{Bytes: int64(len(body)), CreatedAt: epoch}
+	preview := func() error {
+		file, err := f.library.Preview(t.Context(), name, listed, noTime)
+		if err == nil {
+			file.Close()
+		}
+		return err
+	}
+	idle := f.printer.state
+	for _, phase := range printer.Phases {
+		if phase == printer.PhaseIdle {
+			continue
+		}
+		f.printer.state.Phase = phase
+		if !errors.Is(preview(), ErrBusy) {
+			t.Fatal(phase)
+		}
+	}
+	if f.http.reads.Load() != 0 || canRead(idle, epoch.Add(time.Hour)) || canRead(printer.State{Phase: printer.PhaseIdle, ObservedAt: epoch}, epoch) {
+		t.Fatal("read without fresh idle state")
+	}
+	f.printer.state = idle
+	sleep := f.library.config.Sleep
+	f.library.config.Sleep = func(context.Context, time.Duration) { f.printer.state.Phase = printer.PhasePreparing }
+	if err := preview(); !errors.Is(err, ErrBusy) || len(copies(t, f.library.config.Store)) > 0 {
+		t.Fatalf("continued after print started: %v", err)
+	}
+	f.library.config.Sleep = sleep
+	f.printer.state = idle
+	if err := preview(); err != nil {
+		t.Fatal(err)
+	}
+	f.printer.state.Phase = printer.PhasePaused
+	if err := preview(); err != nil || f.http.reads.Load() != 2 {
+		t.Fatalf("did not reuse the idle read: %v", err)
+	}
+	listed.CreatedAt = epoch.Add(time.Hour)
+	if !errors.Is(preview(), ErrBusy) {
+		t.Fatal("showed a different version")
 	}
 }

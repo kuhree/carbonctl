@@ -14,8 +14,10 @@ const (
 type Point struct{ X, Y float64 }
 type Segment struct{ From, To Point }
 type Layers struct {
-	Paths     [][]Segment
-	Low, High Point
+	Paths             [][]Segment
+	Low, High         Point
+	Overview          int
+	HeightMillimetres float64
 }
 
 // Slice keeps only extrusion after the first layer marker, not startup or travel.
@@ -36,6 +38,7 @@ func Slice(text []byte) Layers {
 		if step.sweep != 0 {
 			pieces = max(1, int(min(maximumArcPieces, math.Ceil(math.Abs(step.sweep)*step.radius/arcStepMillimetres))))
 		}
+		layers.HeightMillimetres = max(layers.HeightMillimetres, step.to.Z)
 		from := Point{step.from.X, step.from.Y}
 		for piece := 1; piece <= pieces; piece++ {
 			position := step.position(float64(piece) / float64(pieces))
@@ -64,6 +67,16 @@ func Slice(text []byte) Layers {
 	}
 	for len(layers.Paths) < total {
 		layers.Paths = append(layers.Paths, nil)
+	}
+	longest := 0.0
+	for index, path := range layers.Paths {
+		length := 0.0
+		for _, segment := range path {
+			length += math.Hypot(segment.From.X-segment.To.X, segment.From.Y-segment.To.Y)
+		}
+		if length > longest {
+			longest, layers.Overview = length, index+1
+		}
 	}
 	return layers
 }

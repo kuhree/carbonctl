@@ -79,7 +79,7 @@ export class Preview {
     }
     this.readColours();
     this.loadModel();
-    this.bindPointer();
+    bindTurning(this);
     this.canvas.addEventListener("webglcontextlost", (event) => {
       event.preventDefault();
       this.renderer = null;
@@ -443,34 +443,33 @@ export class Preview {
     angle.pitch = Math.max(pitchMinimum, Math.min(pitchMaximum, angle.pitch + pitch));
     this.redraw();
   }
-
-  bindPointer() {
-    const { canvas } = this;
-    let last = null;
-    canvas.addEventListener("pointerdown", (event) => {
-      if (!event.isPrimary || event.button !== 0) return;
-      last = [event.clientX, event.clientY];
-      canvas.setPointerCapture(event.pointerId);
-      this.isDragging = true;
-    });
-    canvas.addEventListener("pointermove", (event) => {
-      if (!last || !event.isPrimary) return;
-      this.turn((last[0] - event.clientX) * radiansPerPixel, (event.clientY - last[1]) * radiansPerPixel);
-      last = [event.clientX, event.clientY];
-    });
-    for (const kind of ["pointerup", "pointercancel"]) {
-      canvas.addEventListener(kind, () => {
-        last = null;
-        this.isDragging = false;
-      });
-    }
-    canvas.addEventListener("keydown", (event) => {
-      const turns = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
-      const turn = turns[event.key];
-      if (!turn) return;
-      event.preventDefault();
-      this.turn(turn[0] * radiansPerKey, turn[1] * radiansPerKey);
-    });
-  }
 }
 
+export function bindTurning(view) {
+  const { canvas } = view;
+  let last = null;
+  canvas.addEventListener("pointerdown", (event) => {
+    if (!event.isPrimary || event.button !== 0) return;
+    last = [event.clientX, event.clientY];
+    canvas.setPointerCapture(event.pointerId);
+    view.isDragging = true;
+  });
+  canvas.addEventListener("pointermove", (event) => {
+    if (!last || !event.isPrimary) return;
+    view.turn((last[0] - event.clientX) * radiansPerPixel, (event.clientY - last[1]) * radiansPerPixel);
+    last = [event.clientX, event.clientY];
+  });
+  for (const kind of ["pointerup", "pointercancel"]) {
+    canvas.addEventListener(kind, () => {
+      last = null;
+      view.isDragging = false;
+    });
+  }
+  canvas.addEventListener("keydown", (event) => {
+    const turns = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
+    const turn = turns[event.key];
+    if (!turn) return;
+    event.preventDefault();
+    view.turn(turn[0] * radiansPerKey, turn[1] * radiansPerKey);
+  });
+}

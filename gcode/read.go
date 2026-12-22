@@ -11,14 +11,14 @@ import (
 	"strings"
 	"time"
 
+	"git.kuhree.com/kuhree.com/carbonctl/printer"
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
 	"git.kuhree.com/kuhree.com/carbonctl/upload"
 )
 
 const (
 	// ReadBytesPerSecondMaximum is how fast a file is read from the printer:
-	// its one small board runs both the web server and the motion, so a read
-	// during a print must leave it time to move.
+	// its one small board runs both the web server and the motion.
 	ReadBytesPerSecondMaximum = 512 << 10
 	// ReadTimeout is how long one read may take. At the rate above a file of
 	// upload.FileMaximumBytes takes under 9 minutes.
@@ -31,9 +31,16 @@ const (
 
 var errHTML = errors.New("gcode: the printer answered with a web page, not the file")
 
+func canRead(state printer.State, now time.Time) bool {
+	return state.Connected && state.Phase == printer.PhaseIdle && !state.Job.Active() && now.Sub(state.ObservedAt) <= printer.StatusMaximumAge
+}
+
+func (library *Library) idle() bool {
+	return canRead(library.config.Printer.State(), library.config.Now())
+}
+
 // paced reads no faster than ReadBytesPerSecondMaximum: each piece takes at
-// least its share of a second, so a slow stretch earns no later burst. Its
-// errors are the printer becoming unreachable.
+// least its share of a second, so a slow stretch earns no later burst.
 type paced struct {
 	ctx     context.Context
 	source  io.Reader
@@ -44,6 +51,9 @@ type paced struct {
 func (reader *paced) Read(buffer []byte) (int, error) {
 	if err := reader.ctx.Err(); err != nil {
 		return 0, fmt.Errorf("%w: %w", ErrUnreachable, err)
+	}
+	if !reader.library.idle() {
+		return 0, ErrBusy
 	}
 	now := reader.library.config.Now
 	started := now()
@@ -75,6 +85,9 @@ func (library *Library) read(ctx context.Context, name string, listed Listed) (k
 	}
 	ctx, cancel := context.WithTimeout(ctx, ReadTimeout)
 	defer cancel()
+	if !library.idle() {
+		return Copy{}, ErrBusy
+	}
 	response, err := library.fetch(ctx, name)
 	if err != nil {
 		return Copy{}, err

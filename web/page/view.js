@@ -232,6 +232,19 @@ export function describeJob(job) {
   };
 }
 
+export function modelFacts({bounds, estimatedSeconds, material, grams, layerCount}) {
+  const size = bounds.highest.map((value, axis) => value - bounds.lowest[axis]);
+  const facts = [];
+  if (size.every((span) => Number.isFinite(span) && span >= 0)) {
+    facts.push(["Path span (mm)", size.map((span) => span.toFixed(1)).join(" × ")]);
+  }
+  if (estimatedSeconds > 0) facts.push(["Est. time", formatDuration(estimatedSeconds)]);
+  const filament = [material, grams > 0 && Number.isFinite(grams) && `${grams} g`].filter(Boolean);
+  if (filament.length) facts.push(["Filament", filament.join(" · ")]);
+  facts.push(["Layers", layerCount]);
+  return facts;
+}
+
 export function describeFile(file) {
   const details = [];
   if (file?.size_bytes > 0) details.push(formatBytes(file.size_bytes));

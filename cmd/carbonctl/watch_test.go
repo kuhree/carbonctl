@@ -171,3 +171,25 @@ func BenchmarkWatch(b *testing.B) {
 		renderChanges(nil, watchLines(view, 79, 24), true)
 	}
 }
+
+func TestIdleOverview(t *testing.T) {
+	view := layerView()
+	job := &view.Jobs[0]
+	job.Outcome, job.CurrentLayer, job.Progress = printer.OutcomeComplete, 2, 92
+	view.Status.Job, view.Status.Phase = job, printer.PhaseIdle
+	if got := plainLine(view); got != "idle: gear.gcode, complete" {
+		t.Fatal(got)
+	}
+	if got := texts(watchLines(view, 92, 32)); !strings.Contains(got, "Longest extrusion path · layer 1/2") {
+		t.Fatal(got)
+	}
+	view.selection = view.press('l', 1, view.layer(), 2)
+	if view.layer() != 2 {
+		t.Fatal(view.layer())
+	}
+	view.Layers = toolpath.Layers{}
+	view.Jobs = append([]printer.Job{{TaskID: "old", Filename: "last.gcode", Outcome: printer.OutcomeComplete}}, view.Jobs...)
+	if got := texts(watchLines(view, 92, 32)); !strings.Contains(got, "last.gcode") {
+		t.Fatal(got)
+	}
+}
