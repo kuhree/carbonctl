@@ -107,9 +107,13 @@ func (api *API) registerFiles() {
 	huma.Register(api.huma, huma.Operation{
 		OperationID: "upload_file", Method: http.MethodPut, Path: "/files/{name}", Tags: tags,
 		Summary:      "Send a file to the printer",
-		Description:  "The request's body is the file. When this answers, the file is on the printer and can be started.",
+		Description:  "The request's body is the file. When this answers, start will verify the file against the kept copy.",
 		MaxBodyBytes: upload.FileMaximumBytes, BodyReadTimeout: -1,
 	}, func(ctx context.Context, input *uploadInput) (*uploadOutput, error) {
+		if !api.files.TryLock() {
+			return nil, huma.Error409Conflict("file operation underway")
+		}
+		defer api.files.Unlock()
 		if !upload.ValidName(input.Name) {
 			return nil, huma.Error422UnprocessableEntity("the name is a file name, not a path")
 		}
@@ -126,6 +130,10 @@ func (api *API) registerFiles() {
 		OperationID: "delete_files", Method: http.MethodPost, Path: "/files/delete", Tags: tags,
 		Summary: "Delete files from the printer",
 	}, func(ctx context.Context, input *deleteFilesInput) (*commandOutput, error) {
+		if !api.files.TryLock() {
+			return nil, huma.Error409Conflict("file operation underway")
+		}
+		defer api.files.Unlock()
 		result, err := api.sendAccepted(ctx, sdcp.CommandDeleteFiles, sdcp.DeleteFiles{Paths: input.Body.Paths})
 		return &commandOutput{Body: result}, err
 	})
@@ -133,6 +141,10 @@ func (api *API) registerFiles() {
 		OperationID: "rename_file", Method: http.MethodPost, Path: "/files/rename", Tags: tags,
 		Summary: "Rename a file on the printer",
 	}, func(ctx context.Context, input *renameFileInput) (*commandOutput, error) {
+		if !api.files.TryLock() {
+			return nil, huma.Error409Conflict("file operation underway")
+		}
+		defer api.files.Unlock()
 		result, err := api.sendAccepted(ctx, sdcp.CommandRenameFile, sdcp.RenameFile{From: input.Body.From, To: input.Body.To})
 		return &commandOutput{Body: result}, err
 	})

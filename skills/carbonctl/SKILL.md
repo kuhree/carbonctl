@@ -9,7 +9,7 @@ metadata:
 
 # carbonctl
 
-carbonctl holds the only connection to the printer. Go through it for everything: do not open the printer's websocket, its upload URL or its camera yourself. If carbonctl cannot do something, say so; `send_command` reaches every command the printer has.
+carbonctl holds the only connection to the printer. Go through it for everything: do not open the printer's websocket, its upload URL or its camera yourself. If carbonctl cannot do something, say so.
 
 ## Reach
 
@@ -34,15 +34,15 @@ List the operations from the live server and call only what it lists.
 ## Print
 
 1. Send the file: `carbonctl upload-file --name part.gcode --file ./part.gcode`. Uploading is on the command line and HTTP (`PUT /files/{name}`, the body is the file); it is not an MCP tool, because a tool call cannot carry a file.
-2. `start` with the `filename` that `list_files` shows, and only once the owner approved this print. Give `slots` to choose the feeder's tray for each colour, and `is_bed_leveling_on` when the bed should be leveled first.
-3. `start` answers once the printer shows the job at work (checking, homing, leveling, heating or printing), up to a minute. The answer can lack `job`: the printer names its task when preparation ends, 50 seconds after the start without bed leveling and 7.5 minutes with it. Until then the phase alone says a start is at work, and the job's `started_at` will be the moment the printer named it, which is also when the printer's own history says it began. A refusal is the printer's own answer. A gateway timeout means the printer accepted the start and nothing began: read the status, ask the owner to look at the screen, and never start again blind.
-4. Run `carbonctl wait` from the moment `start` answers and report each line that matters. It follows a job that has no name yet. When something is due at a layer, such as a picture of the first layers, run `carbonctl wait --layers` and act on the line with that `current_layer`; do not poll `get_status` for it.
+2. After approval and a finished upload, use `carbonctl start --filename part.gcode --is-bed-leveling-on`. Use the loaded filament for one colour: omit `slots`. Multi-colour is unproven here; explicitly choose one tray per colour.
+3. Report the answer. **Working** means the printer showed work, even if it has not named the job yet. **Refused:** follow the reason. Only request another start on Ack 2 when the answer confirms idle. For a final M749, start automatically checks and uses a `-no-unload.gcode` copy as a precaution since December 14. Report the name that ran. **Hung** or `preparation_stalled`: ask the owner to check the screen. A stop can still show Preparing. Never retry a hang.
+4. Run `carbonctl wait` as soon as `start` reports work and report each line that matters. It follows a job that has no name yet. When something is due at a layer, such as a picture of the first layers, run `carbonctl wait --layers` and act on the line with that `current_layer`; do not poll `get_status` for it.
 5. After an upload and after a start, read `list_events --newest --limit 10` and report any `unexpected-transition`.
 
 ## Act
 
 1. Read the status first and say what you are about to do to which job.
-2. `pause` holds the job and `resume` continues it. `stop` ends it for good: get the owner's word before sending it, and never send it twice to be sure.
+2. `pause` holds the job and `resume` continues it. `stop` ends it for good: get the owner's word before sending it, and never send it twice to be sure. Report the before and after phases. Pausing, resuming and stopping confirm a change, not completion.
 3. A call that fails says why. `the printer refused ...` is the printer's own answer: read the status and report it; do not retry blindly.
 4. A conflict that names a guard (moving an axis, homing, or starting a print while one is underway) is carbonctl refusing before anything was sent. Do not look for a way around it.
 5. `set_machine_settings` changes the temperature targets, fans, light or print speed that you give and leaves the rest; it works during a print. `move_axis` and `home_axes` are for an idle printer.

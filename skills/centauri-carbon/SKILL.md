@@ -18,12 +18,13 @@ Act on this printer through carbonctl only; load that skill to reach it.
 | phase | meaning | what can be sent |
 |---|---|---|
 | idle | nothing is running | a print can be started |
-| preparing | a job is checking its file, homing, leveling or heating | pause, or stop with the owner's word |
+| preparing | may be checking, homing, leveling or heating; `preparation_stalled` reports a hang even after a stop on the screen | pause, or stop with the owner's word |
 | printing | layers are going down, or the last one is down and the printer is finishing: it stays at 95 % for about a minute and a half before `complete` | pause, or stop with the owner's word |
 | feeding | the feeder is loading or unloading filament mid-job | wait |
 | pausing, resuming, stopping | a command was accepted and is not finished | wait, then read again |
 | paused | the job is held | resume, or stop with the owner's word |
-| complete, stopped, failed | the job ended; the printer keeps its last numbers | a print can be started |
+| complete, stopped | the job ended; the printer keeps its last numbers | a print can be started |
+| failed | the printer reports a failure | check the screen and clear the error |
 | busy | the printer is working outside a print: calibration, a file transfer, a test | wait |
 | unknown | carbonctl has not heard from the printer, or does not know the code | send nothing; report the codes |
 
@@ -43,7 +44,7 @@ Each of nozzle, bed and chamber has `current_celsius` and `target_celsius`. A ta
 
 ## Feeder
 
-`has_feeder` says whether the CANVAS feeder is attached. `get_materials` lists its trays with the filament in each; a multi-colour start maps each colour of the file to a tray with `slots`.
+`has_feeder` says whether the CANVAS feeder is attached. `get_materials` lists its trays with the filament in each; a single colour uses the active tray. Multi-colour is unproven here and needs an explicit tray per colour.
 
 ## Pause is not stop
 

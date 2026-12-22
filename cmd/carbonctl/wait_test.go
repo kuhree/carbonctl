@@ -17,6 +17,7 @@ func TestWaitStep(t *testing.T) {
 		isDone        bool
 		isError       bool
 	}{
+		{name: "a hung start ends the wait with an instruction", event: client.StreamEvent{Name: "status", Data: `{"phase":"preparing","is_connected":true,"preparation_stalled":true}`}, hasSeenStatus: true, line: `"kind":"hung"`, isDone: true},
 		{name: "the first status with no job ends the wait",
 			event: client.StreamEvent{Name: "status", Data: `{"phase":"idle","is_connected":true}`}, line: `"kind":"waiting"`, isDone: true},
 		{name: "the first status with a job underway goes on",

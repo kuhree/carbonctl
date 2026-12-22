@@ -30,12 +30,16 @@ func waitStep(event client.StreamEvent, hasSeenStatus, withLayers bool) (waitPro
 	switch event.Name {
 	case "status":
 		var status struct {
+			Hung        bool          `json:"preparation_stalled"`
 			Phase       printer.Phase `json:"phase"`
 			IsConnected bool          `json:"is_connected"`
 			Job         *printer.Job  `json:"job"`
 		}
 		if err := json.Unmarshal([]byte(event.Data), &status); err != nil {
 			return waitProgress{}, fmt.Errorf("the status did not decode: %w", err)
+		}
+		if status.IsConnected && status.Hung {
+			return waitProgress{line: `{"kind":"hung","reason":"No heater target, movement or print status for a minute. Check the printer screen; do not retry."}`, isDone: true}, nil
 		}
 		isUnderway := status.Phase.Underway() || (status.Job != nil && status.Job.Active())
 		progress := waitProgress{isDone: status.IsConnected && !isUnderway}

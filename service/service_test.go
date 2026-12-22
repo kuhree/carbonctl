@@ -272,13 +272,13 @@ func TestStartPrintReturnsTheJobThePrinterShows(t *testing.T) {
 	}
 }
 
-func TestStartPrintSendsARefusedStartOnceMore(t *testing.T) {
+func TestStartPrintNeverRepeatsARefusedStart(t *testing.T) {
 	model := simulation.New(map[string]int{"part.gcode": 3})
 	model.Inject(simulation.FaultRefuseNextStart)
 	fixture := start(t, store.NewMemory(), model)
 	sent := len(fixture.Sent)
 	started, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/part.gcode"})
-	if err != nil || started.Job.TaskID == "" || len(fixture.Sent)-sent != 2 {
+	if err == nil || started.Job.TaskID != "" || len(fixture.Sent)-sent != 2 || fixture.Sent[sent+1] != sdcp.CommandStatus {
 		t.Fatalf("got %+v %v after %d commands", started, err, len(fixture.Sent)-sent)
 	}
 }
@@ -288,10 +288,10 @@ func TestStartPrintGivesUpOnAFileThatIsNotThere(t *testing.T) {
 	sent := len(fixture.Sent)
 	_, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/missing.gcode"})
 	var refused StartRefused
-	if !errors.As(err, &refused) || refused.Attempts != printer.StartAttemptsMaximum || len(fixture.Sent)-sent != printer.StartAttemptsMaximum {
+	if !errors.As(err, &refused) || refused.Attempts != 1 || len(fixture.Sent)-sent != 2 || fixture.Sent[sent+1] != sdcp.CommandStatus {
 		t.Fatalf("got %v after %d commands", err, len(fixture.Sent)-sent)
 	}
-	if err.Error() != "the printer refused the start: the file was not found" {
+	if !refused.IdleConfirmed {
 		t.Fatalf("got %q", err)
 	}
 }
@@ -318,13 +318,13 @@ func TestStartPrintTakesAJobAtWorkWithoutItsTask(t *testing.T) {
 	model.Inject(simulation.FaultLateTask)
 	fixture := start(t, store.NewMemory(), model)
 	started, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/part.gcode"})
-	if err != nil || started.Phase != printer.PhasePreparing || started.Job.Exists() {
+	if err != nil || started.Phase != printer.PhasePreparing || started.Job.Exists() || started.StartingFilename != "part.gcode" {
 		t.Fatalf("got %+v %v", started, err)
 	}
 	for range 6 {
 		fixture.Tick()
 	}
-	if job := fixture.service.State().Job; job.Filename != "part.gcode" || !job.Active() {
+	if job := fixture.service.State().Job; job.Filename != "part.gcode" || !job.Active() || fixture.service.State().StartingFilename != "" {
 		t.Fatalf("the job the printer named late is %+v", job)
 	}
 }

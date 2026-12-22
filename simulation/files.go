@@ -17,6 +17,8 @@ const (
 	FaultShortDownload Fault = iota + 300
 	// FaultWebPageDownload answers a file's address with a web page.
 	FaultWebPageDownload
+	// FileInfo on 2026-12-22 had no digest.
+	FaultMissingDigest
 )
 
 type file struct {

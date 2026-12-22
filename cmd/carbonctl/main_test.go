@@ -92,7 +92,7 @@ func TestTheServerTheCommandLineAndMCPEndToEnd(t *testing.T) {
 	if _, err := running.carbonctl("pause"); err == nil || !strings.Contains(err.Error(), "the printer refused pause-print") {
 		t.Fatalf("pausing an idle printer gave %v", err)
 	}
-	if output, err := running.carbonctl("send-command", "--command", "128", "--parameters", `{"Filename":"/local/part.gcode"}`); err != nil || !strings.Contains(output, `"is_accepted": true`) {
+	if output, err := running.startPart(); err != nil || !strings.Contains(output, `"outcome": "working"`) {
 		t.Fatalf("start gave %q %v", output, err)
 	}
 	for range 6 {
@@ -133,7 +133,7 @@ func TestARestartedServerStillKnowsTheJob(t *testing.T) {
 	stateDirectory := t.TempDir()
 	first := startServer(t, map[string]int{"part.gcode": 50}, stateDirectory)
 	first.eventually("the printer is idle", []string{"get-status"}, hasPhase("idle"))
-	if _, err := first.carbonctl("send-command", "--command", "128", "--parameters", `{"Filename":"/local/part.gcode"}`); err != nil {
+	if _, err := first.startPart(); err != nil {
 		t.Fatal(err)
 	}
 	first.eventually("the job is recorded", []string{"list-jobs"}, func(output string) bool { return strings.Contains(output, "part.gcode") })
@@ -187,7 +187,7 @@ func TestAPrintFromFileToFinishOverTheCommandLine(t *testing.T) {
 	running.eventually("the printer is idle", []string{"get-status"}, hasPhase("idle"))
 
 	file := filepath.Join(t.TempDir(), "bracket.gcode")
-	if err := os.WriteFile(file, []byte("G1 X1\n;LAYER_CHANGE\nG1 X2\n;LAYER_CHANGE\nG1 X3\n;LAYER_CHANGE\n"), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte("; filament_type = PLA\nG1 X1\n;LAYER_CHANGE\nG1 X2 E1\n;LAYER_CHANGE\nG1 X3\n;LAYER_CHANGE\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if output, err := running.carbonctl("upload-file", "--name", "bracket.gcode", "--file", file); err != nil || !strings.Contains(output, `"path": "/local/bracket.gcode"`) {
@@ -238,4 +238,15 @@ func TestAPrintFromFileToFinishOverTheCommandLine(t *testing.T) {
 	if _, err := running.carbonctl("get-snapshot"); err == nil || !strings.Contains(err.Error(), "--output") {
 		t.Fatalf("a picture with nowhere to go gave %v", err)
 	}
+}
+
+func (r *running) startPart() (string, error) {
+	file := filepath.Join(r.t.TempDir(), "part.gcode")
+	if err := os.WriteFile(file, []byte("; filament_type = PLA\n"+strings.Repeat(";LAYER_CHANGE\nG1 X1 Y1 E1\n", 50)), 0600); err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.carbonctl("upload-file", "--name", "part.gcode", "--file", file); err != nil {
+		r.t.Fatal(err)
+	}
+	return r.carbonctl("start", "--filename", "part.gcode")
 }

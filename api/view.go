@@ -13,27 +13,30 @@ import (
 // its unit in its name, and the phase is carbonctl's reading of the
 // printer's codes.
 type Status struct {
-	IsConnected      bool                     `json:"is_connected" doc:"Whether carbonctl's connection to the printer is up."`
-	DisconnectReason session.DisconnectReason `json:"disconnect_reason,omitempty" enum:"program-not-listening,unreachable,dropped,other" doc:"Why the connection is down. program-not-listening: the printer is on the network and refuses the connection, so its own program is not running. unreachable: no answer, so the printer is off or off the network. dropped: the connection just ended and the next attempt has not finished. other: read disconnect_error."`
-	DisconnectError  string                   `json:"disconnect_error,omitempty" doc:"The last connection error's own text."`
-	ObservedAt       time.Time                `json:"observed_at" doc:"When the printer last sent its status."`
-	AgeSeconds       float64                  `json:"age_seconds" doc:"How old that status is."`
-	Phase            printer.Phase            `json:"phase" doc:"What the printer is doing: unknown, idle, busy, preparing, printing, feeding, pausing, paused, resuming, stopping, stopped, complete or failed."`
-	Job              *printer.Job             `json:"job,omitempty" doc:"The job underway, or the last one carbonctl saw."`
-	MachineStates    []int                    `json:"machine_states" doc:"The printer's own machine state codes (SDCP CurrentStatus)."`
-	PrintStatus      int                      `json:"print_status" doc:"The printer's own print status code (SDCP PrintInfo.Status)."`
-	ErrorNumber      int                      `json:"error_number" doc:"The printer's error code for the print, 0 when it has none."`
-	ElapsedSeconds   int                      `json:"elapsed_seconds"`
-	TotalSeconds     int                      `json:"total_seconds" doc:"The printer's estimate for the whole print."`
-	RemainingSeconds int                      `json:"remaining_seconds"`
-	SpeedPercent     int                      `json:"speed_percent"`
-	Temperatures     Temperatures             `json:"temperatures"`
-	FansPercent      Fans                     `json:"fans_percent"`
-	Position         Position                 `json:"position_millimetres"`
-	ZOffset          float64                  `json:"z_offset_millimetres"`
-	IsLightOn        bool                     `json:"is_light_on"`
-	HasFeeder        bool                     `json:"has_feeder" doc:"Whether the filament feeder (CANVAS) is connected."`
-	IsTimeLapseOn    bool                     `json:"is_time_lapse_on"`
+	IsConnected        bool                     `json:"is_connected" doc:"Whether carbonctl's connection to the printer is up."`
+	DisconnectReason   session.DisconnectReason `json:"disconnect_reason,omitempty" enum:"program-not-listening,unreachable,dropped,other" doc:"Why the connection is down. program-not-listening: the printer is on the network and refuses the connection, so its own program is not running. unreachable: no answer, so the printer is off or off the network. dropped: the connection just ended and the next attempt has not finished. other: read disconnect_error."`
+	DisconnectError    string                   `json:"disconnect_error,omitempty" doc:"The last connection error's own text."`
+	ObservedAt         time.Time                `json:"observed_at" doc:"When the printer last sent its status."`
+	AgeSeconds         float64                  `json:"age_seconds" doc:"How old that status is."`
+	Phase              printer.Phase            `json:"phase" doc:"What the printer is doing: unknown, idle, busy, preparing, printing, feeding, pausing, paused, resuming, stopping, stopped, complete or failed."`
+	StartingFilename   string                   `json:"starting_filename,omitempty" doc:"The accepted start requested this file. The printer has not named its job yet."`
+	Warning            string                   `json:"warning,omitempty"`
+	PreparationStalled bool                     `json:"preparation_stalled,omitempty" doc:"Preparing with no print status, heater target or reported movement for at least a minute. Even a stop on the screen can leave the printer in this state."`
+	Job                *printer.Job             `json:"job,omitempty" doc:"The job underway, or the last one carbonctl saw."`
+	MachineStates      []int                    `json:"machine_states" doc:"The printer's own machine state codes (SDCP CurrentStatus)."`
+	PrintStatus        int                      `json:"print_status" doc:"The printer's own print status code (SDCP PrintInfo.Status)."`
+	ErrorNumber        int                      `json:"error_number" doc:"The printer's error code for the print, 0 when it has none."`
+	ElapsedSeconds     int                      `json:"elapsed_seconds"`
+	TotalSeconds       int                      `json:"total_seconds" doc:"The printer's estimate for the whole print."`
+	RemainingSeconds   int                      `json:"remaining_seconds"`
+	SpeedPercent       int                      `json:"speed_percent"`
+	Temperatures       Temperatures             `json:"temperatures"`
+	FansPercent        Fans                     `json:"fans_percent"`
+	Position           Position                 `json:"position_millimetres"`
+	ZOffset            float64                  `json:"z_offset_millimetres"`
+	IsLightOn          bool                     `json:"is_light_on"`
+	HasFeeder          bool                     `json:"has_feeder" doc:"Whether the filament feeder (CANVAS) is connected."`
+	IsTimeLapseOn      bool                     `json:"is_time_lapse_on"`
 }
 
 type Temperatures struct {
@@ -62,15 +65,16 @@ type Position struct {
 func statusOf(state printer.State, now time.Time) Status {
 	status := state.Status
 	view := Status{
-		IsConnected:    state.Connected,
-		ObservedAt:     state.ObservedAt,
-		Phase:          state.Phase,
-		MachineStates:  []int{},
-		PrintStatus:    int(status.Print.Status),
-		ErrorNumber:    status.Print.ErrorNumber,
-		ElapsedSeconds: int(status.Print.ElapsedSeconds),
-		TotalSeconds:   int(status.Print.TotalSeconds),
-		SpeedPercent:   status.Print.SpeedPercent,
+		IsConnected:        state.Connected,
+		ObservedAt:         state.ObservedAt,
+		Phase:              state.Phase,
+		PreparationStalled: state.PreparationStalled(),
+		MachineStates:      []int{},
+		PrintStatus:        int(status.Print.Status),
+		ErrorNumber:        status.Print.ErrorNumber,
+		ElapsedSeconds:     int(status.Print.ElapsedSeconds),
+		TotalSeconds:       int(status.Print.TotalSeconds),
+		SpeedPercent:       status.Print.SpeedPercent,
 		Temperatures: Temperatures{
 			Nozzle:  Temperature{Current: status.NozzleTemperature, Target: status.NozzleTarget},
 			Bed:     Temperature{Current: status.BedTemperature, Target: status.BedTarget},
@@ -82,6 +86,9 @@ func statusOf(state printer.State, now time.Time) Status {
 		IsLightOn:     bool(status.Light.On),
 		HasFeeder:     bool(status.FeederConnected),
 		IsTimeLapseOn: bool(status.TimeLapse),
+	}
+	if view.PreparationStalled {
+		view.Warning = "Start hung: no heater targets, motion or print status for a minute. Check the screen; do not retry."
 	}
 	if view.Phase == "" {
 		view.Phase = printer.PhaseUnknown
@@ -95,7 +102,10 @@ func statusOf(state printer.State, now time.Time) Status {
 	for _, machineState := range status.MachineStates {
 		view.MachineStates = append(view.MachineStates, int(machineState))
 	}
-	if state.Job.TaskID != "" {
+	if state.Phase.Underway() && (!state.Job.Active() || state.Job.Filename == "") {
+		view.StartingFilename = state.StartingFilename
+	}
+	if state.Job.Exists() && (!state.Phase.Underway() || state.Job.Active()) {
 		job := state.Job
 		view.Job = &job
 	}
@@ -151,12 +161,14 @@ func printerOf(attributes sdcp.Attributes) Printer {
 
 // CommandResult is the printer's answer to one command.
 type CommandResult struct {
-	Command         int    `json:"command" doc:"The SDCP command number."`
-	Name            string `json:"name"`
-	Acknowledgement int    `json:"acknowledgement" doc:"The printer's verdict; 0 is success."`
-	IsAccepted      bool   `json:"is_accepted"`
-	Refusal         string `json:"refusal,omitempty" doc:"Why the printer refused, where the protocol says."`
-	Data            any    `json:"data,omitempty" doc:"The answer's data as the printer sent it."`
+	Before          printer.Phase `json:"before,omitempty"`
+	Phase           printer.Phase `json:"phase,omitempty" doc:"Confirmed transition, not necessarily finished."`
+	Command         int           `json:"command" doc:"The SDCP command number."`
+	Name            string        `json:"name"`
+	Acknowledgement int           `json:"acknowledgement" doc:"The printer's verdict; 0 is success."`
+	IsAccepted      bool          `json:"is_accepted"`
+	Refusal         string        `json:"refusal,omitempty" doc:"Why the printer refused, where the protocol says."`
+	Data            any           `json:"data,omitempty" doc:"The answer's data as the printer sent it."`
 }
 
 func resultOf(response sdcp.Response) CommandResult {

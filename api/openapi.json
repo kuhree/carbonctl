@@ -20,6 +20,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "before": {
+            "type": "string"
+          },
           "command": {
             "description": "The SDCP command number.",
             "format": "int64",
@@ -32,6 +35,10 @@
             "type": "boolean"
           },
           "name": {
+            "type": "string"
+          },
+          "phase": {
+            "description": "Confirmed transition, not necessarily finished.",
             "type": "string"
           },
           "refusal": {
@@ -733,7 +740,7 @@
             "type": "integer"
           },
           "slots": {
-            "description": "Which tray of the feeder prints each colour of the file. Leave out to print with the loaded filament.",
+            "description": "Multi-colour is unproven here: explicitly map every colour. Single-colour starts refuse a slot map.",
             "items": {
               "$ref": "#/components/schemas/SlotInput"
             },
@@ -751,15 +758,23 @@
       "StartOutputBody": {
         "additionalProperties": false,
         "properties": {
+          "evidence": {
+            "type": "string"
+          },
           "job": {
             "$ref": "#/components/schemas/Job",
             "description": "The job, once the printer has named it. The printer names it when preparation ends, minutes after the start when the bed is leveled first."
+          },
+          "outcome": {
+            "type": "string"
           },
           "phase": {
             "type": "string"
           }
         },
         "required": [
+          "outcome",
+          "evidence",
           "phase"
         ],
         "type": "object"
@@ -839,6 +854,10 @@
           "position_millimetres": {
             "$ref": "#/components/schemas/Position"
           },
+          "preparation_stalled": {
+            "description": "Preparing with no print status, heater target or reported movement for at least a minute. Even a stop on the screen can leave the printer in this state.",
+            "type": "boolean"
+          },
           "print_status": {
             "description": "The printer's own print status code (SDCP PrintInfo.Status).",
             "format": "int64",
@@ -852,6 +871,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "starting_filename": {
+            "description": "The accepted start requested this file. The printer has not named its job yet.",
+            "type": "string"
+          },
           "temperatures": {
             "$ref": "#/components/schemas/Temperatures"
           },
@@ -859,6 +882,9 @@
             "description": "The printer's estimate for the whole print.",
             "format": "int64",
             "type": "integer"
+          },
+          "warning": {
+            "type": "string"
           },
           "z_offset_millimetres": {
             "format": "double",
@@ -1132,7 +1158,7 @@
     },
     "/commands/{command}": {
       "post": {
-        "description": "The whole protocol, for what no other operation covers. The answer is the printer's own, refusals included. Only a command that would wreck a running print (moving or homing an axis, starting another print) is refused before it is sent.",
+        "description": "The whole protocol, for what no other operation covers. The answer is the printer's own, refusals included. Use start, pause, resume and stop for print control.",
         "operationId": "send_command",
         "parameters": [
           {
@@ -1180,7 +1206,7 @@
             "description": "Error"
           }
         },
-        "summary": "Send any SDCP command to the printer",
+        "summary": "Send an SDCP command to the printer",
         "tags": [
           "commands"
         ]
@@ -1821,7 +1847,7 @@
     },
     "/files/{name}": {
       "put": {
-        "description": "The request's body is the file. When this answers, the file is on the printer and can be started.",
+        "description": "The request's body is the file. When this answers, start will verify the file against the kept copy.",
         "operationId": "upload_file",
         "parameters": [
           {
@@ -2293,7 +2319,7 @@
     },
     "/print/start": {
       "post": {
-        "description": "Answers once the printer shows the start at work (checking the file, homing, leveling, heating or printing), which can take a minute: the printer's acceptance alone is not a started print. A start the printer refuses as \"file not found\" is sent once more, as the printer needs after a finished print. A gateway timeout means the printer accepted the start and showed nothing at work: read the status before starting again. Refused while another job is underway.",
+        "description": "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. One start only. Answers working with evidence, refused with a reason, or hung after 60 seconds without work. Do not retry a hang.",
         "operationId": "start",
         "requestBody": {
           "content": {

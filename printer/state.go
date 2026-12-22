@@ -35,11 +35,13 @@ func (job Job) Active() bool { return job.Exists() && job.Outcome == OutcomeNone
 
 // State is the printer as of its last observation.
 type State struct {
-	Connected  bool
-	ObservedAt time.Time
-	Phase      Phase
-	Status     sdcp.Status
-	Job        Job
+	Connected        bool
+	ObservedAt       time.Time
+	QuietSince       time.Time
+	StartingFilename string
+	Phase            Phase
+	Status           sdcp.Status
+	Job              Job
 }
 
 type EventKind string
@@ -92,7 +94,16 @@ func Observe(previous State, at time.Time, status sdcp.Status) (State, []Event) 
 			events = append(events, Event{Kind: EventUnexpectedTransition, At: at, From: previous.Phase, To: next.Phase})
 		}
 	}
+	if next.Phase == PhasePreparing && status.Print.Status == sdcp.PrintIdle && status.NozzleTarget == 0 && status.BedTarget == 0 {
+		next.QuietSince = at
+		if previous.Connected && !previous.QuietSince.IsZero() && previous.Status.Position == status.Position {
+			next.QuietSince = previous.QuietSince
+		}
+	}
 	next.Job, events = observeJob(next.Job, next.Phase, at, status.Print, events)
+	if previous.Connected && next.Phase.Underway() && (!next.Job.Active() || next.Job.Filename == "") {
+		next.StartingFilename = previous.StartingFilename
+	}
 	return next, events
 }
 

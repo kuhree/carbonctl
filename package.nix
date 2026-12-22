@@ -15,6 +15,7 @@ buildGoModule rec {
       ./go.mod
       ./go.sum
       (lib.fileset.fileFilter (file: file.hasExt "go") ./.)
+      ./printer/testdata
       ./sdcp/testdata
       ./api/openapi.json
       ./web/page

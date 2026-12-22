@@ -12,6 +12,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -74,9 +76,13 @@ type Config struct {
 }
 
 type API struct {
-	config Config
-	mux    *http.ServeMux
-	huma   huma.API
+	files               sync.Mutex
+	controls            sync.Mutex
+	interrupts          atomic.Uint64
+	confirmationTimeout time.Duration
+	config              Config
+	mux                 *http.ServeMux
+	huma                huma.API
 }
 
 func New(config Config) *API {
@@ -87,7 +93,7 @@ func New(config Config) *API {
 	description.Info.Description = "The Elegoo Centauri Carbon as carbonctl serves it: its status, its events and jobs, and every command the printer takes."
 	description.CreateHooks = nil
 	description.SchemasPath = ""
-	api := &API{config: config, mux: http.NewServeMux()}
+	api := &API{config: config, confirmationTimeout: printer.StartConfirmationTimeout, mux: http.NewServeMux()}
 	api.huma = humago.New(api.mux, description)
 	api.registerReading()
 	api.registerStream()

@@ -292,9 +292,9 @@ func TestPermit(t *testing.T) {
 		{"start at rest", idle, epoch, sdcp.CommandStartPrint, ""},
 		{"move under a print", printing, epoch, sdcp.CommandMoveAxis, "the printer is printing"},
 		{"home under a print", printing, epoch, sdcp.CommandHomeAxis, "the printer is printing"},
-		{"start over a print", printing, epoch, sdcp.CommandStartPrint, "the printer is printing"},
-		{"move on an old status", idle, epoch.Add(time.Minute), sdcp.CommandMoveAxis, "the last status is 1m0s old"},
-		{"move when not connected", State{}, epoch, sdcp.CommandMoveAxis, "the printer is not connected, so its phase is not known"},
+		{"start over a print", printing, epoch, sdcp.CommandStartPrint, "the printer is printing; wait for idle and check the bed"},
+		{"move on an old status", idle, epoch.Add(time.Minute), sdcp.CommandMoveAxis, "the last status is 1m0s old; wait for a fresh status"},
+		{"move when not connected", State{}, epoch, sdcp.CommandMoveAxis, "the printer is not connected, wait for a fresh status"},
 		{"stop under a print", printing, epoch, sdcp.CommandStopPrint, ""},
 		{"set fans under a print", printing, epoch, sdcp.CommandSetStatus, ""},
 		{"stop when not connected", State{}, epoch, sdcp.CommandStopPrint, ""},
@@ -428,19 +428,6 @@ func FuzzObserve(f *testing.F) {
 			}
 		}
 	})
-}
-
-func TestAStartIsRetriedOnlyForFileNotFoundAndOnlyOnce(t *testing.T) {
-	cases := []struct {
-		acknowledgement sdcp.Acknowledgement
-		attempt         int
-		want            bool
-	}{{2, 1, true}, {2, 2, false}, {1, 1, false}, {3, 1, false}, {0, 1, false}}
-	for _, test := range cases {
-		if got := ShouldRetryStart(test.acknowledgement, test.attempt); got != test.want {
-			t.Errorf("acknowledgement %d on attempt %d: retry is %v", test.acknowledgement, test.attempt, got)
-		}
-	}
 }
 
 func TestAStartHasWorkedOnlyWhenTheJobIsSeenAtWork(t *testing.T) {

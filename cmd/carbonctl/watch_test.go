@@ -78,7 +78,7 @@ func TestWatchPrintsALineForEachChangeWhenNotOnATerminal(t *testing.T) {
 		t.Fatalf("watch never printed %q; it printed %q", text, output.String())
 	}
 	sees("idle\n")
-	if _, err := running.carbonctl("send-command", "--command", "128", "--parameters", `{"Filename":"/local/part.gcode"}`); err != nil {
+	if _, err := running.startPart(); err != nil {
 		t.Fatal(err)
 	}
 	for range 6 {

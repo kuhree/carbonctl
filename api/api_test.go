@@ -95,9 +95,8 @@ func (fixture *fixture) until(phase printer.Phase) {
 
 func (fixture *fixture) startPrint(filename string) {
 	fixture.t.Helper()
-	answer := fixture.call(http.MethodPost, "/commands/128", `{"parameters":{"Filename":"/local/`+filename+`"}}`, nil)
-	if answer.Code != http.StatusOK {
-		fixture.t.Fatalf("start answered %d %s", answer.Code, answer.Body)
+	if _, err := fixture.service.StartPrint(context.Background(), sdcp.StartPrint{Path: sdcp.LocalPath(filename)}); err != nil {
+		fixture.t.Fatal(err)
 	}
 }
 
@@ -188,7 +187,7 @@ func TestPauseResumeAndStopReachThePrinter(t *testing.T) {
 	}
 	for _, step := range steps {
 		var result CommandResult
-		if answer := fixture.call(http.MethodPost, step.path, "", &result); answer.Code != http.StatusOK || !result.IsAccepted {
+		if answer := fixture.call(http.MethodPost, step.path, "", &result); answer.Code != http.StatusOK || !result.IsAccepted || result.Before == result.Phase || result.Phase == "" {
 			t.Fatalf("%s answered %d %s", step.path, answer.Code, answer.Body)
 		}
 		fixture.until(step.want)
@@ -220,11 +219,11 @@ func TestWhatGoesWrongSaysWhoseFaultItWas(t *testing.T) {
 			t.Fatalf("answered %d %s", answer.Code, answer.Body)
 		}
 	})
-	t.Run("the printer refuses a raw command: its answer, as it is", func(t *testing.T) {
+	t.Run("no raw start bypass", func(t *testing.T) {
 		fixture := start(t, nil)
 		var result CommandResult
 		answer := fixture.call(http.MethodPost, "/commands/128", `{"parameters":{"Filename":"/local/missing.gcode"}}`, &result)
-		if answer.Code != http.StatusOK || result.IsAccepted || result.Refusal != "the file was not found" {
+		if answer.Code != http.StatusConflict || result.IsAccepted {
 			t.Fatalf("answered %d %s", answer.Code, answer.Body)
 		}
 	})

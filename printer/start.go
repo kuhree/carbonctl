@@ -7,22 +7,16 @@ import (
 )
 
 const (
-	// StartAttemptsMaximum is how often a start is sent when the printer
-	// answers "file not found". After a finished print the first start has
-	// been refused that way and the same command sent again has worked
-	// (seen twice on 2026-12-05).
-	StartAttemptsMaximum = 2
 	// StartConfirmationTimeout is how long an accepted start may take to
 	// show at work. The printer has accepted a start and never loaded it
 	// (seen on 2026-12-09), so acceptance alone is not a started print.
 	StartConfirmationTimeout = 60 * time.Second
 )
 
-const startFileNotFound sdcp.Acknowledgement = 2
-
-// ShouldRetryStart says whether a refused start is worth sending again.
-func ShouldRetryStart(acknowledgement sdcp.Acknowledgement, attempt int) bool {
-	return acknowledgement == startFileNotFound && attempt < StartAttemptsMaximum
+// PreparationStalled needs repeated observations, not time since the last
+// message. Even a stop on the screen left this status unchanged on 2026-12-22.
+func (state State) PreparationStalled() bool {
+	return state.Connected && !state.QuietSince.IsZero() && state.ObservedAt.Sub(state.QuietSince) >= StartConfirmationTimeout
 }
 
 // HasStarted says whether the state shows a start at work: the job's own

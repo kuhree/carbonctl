@@ -194,6 +194,12 @@ func summary(view watchView, width int) []watchLine {
 	t := status.Temperatures
 	readings := temperatureText("Nozzle", t.Nozzle) + "  " + temperatureText("Bed", t.Bed) + "  " + temperatureText("Chamber", t.Chamber)
 	lines := []watchLine{{pair(title, "live", width), styleBold}}
+	if status.StartingFilename != "" {
+		lines = append(lines, watchLine{"Starting · " + safeText(status.StartingFilename), styleBold})
+	}
+	if status.StartingFilename == "" && status.Phase.Underway() && !jobUnderway(*status) {
+		lines = append(lines, watchLine{"Waiting for the printer to name the job", styleDim})
+	}
 	if jobUnderway(*status) {
 		job := status.Job
 		lines[0].Text = pair(title, fmt.Sprintf("%.0f%% · layer %d/%d", job.Progress, job.CurrentLayer, job.TotalLayers), width)
@@ -443,6 +449,9 @@ func plainLine(view watchView) string {
 	line := string(status.Phase)
 	if !status.IsConnected {
 		line = "printer not connected, last seen " + line
+	}
+	if status.StartingFilename != "" {
+		return line + ": starting " + safeText(status.StartingFilename)
 	}
 	if status.Phase.Underway() && !jobUnderway(status) {
 		return line

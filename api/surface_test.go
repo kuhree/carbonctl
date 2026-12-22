@@ -66,8 +66,11 @@ func (fixture *fixture) upload(name string, content []byte) *httptest.ResponseRe
 	return recorder
 }
 
+const safeSlice = "; filament_type = PLA\n;LAYER_CHANGE\nG1 X1 Y1 E1\n"
+
 func TestStartAnswersWithTheJobOnceThePrinterShowsIt(t *testing.T) {
-	fixture := startHosted(t, simulation.New(map[string]int{"part.gcode": 3}), 0)
+	fixture := startKeeping(t, simulation.New(nil))
+	fixture.upload("part.gcode", []byte(safeSlice))
 	var started struct {
 		Job   printer.Job   `json:"job"`
 		Phase printer.Phase `json:"phase"`
@@ -86,7 +89,7 @@ func TestAStartThatDoesNotStartSaysWhy(t *testing.T) {
 		code   int
 		detail string
 	}{
-		{"the file is not on the printer", 0, `{"filename":"missing.gcode"}`, http.StatusConflict, "the printer refused the start: the file was not found"},
+		{"the file is not on the printer", 0, `{"filename":"missing.gcode"}`, http.StatusConflict, "file not found on printer"},
 		{"the printer accepts and loads nothing", simulation.FaultHangAfterStart, `{"filename":"part.gcode"}`, http.StatusGatewayTimeout, "showed no job in time"},
 		{"no file is named", 0, `{}`, http.StatusUnprocessableEntity, ""},
 	}
@@ -95,7 +98,8 @@ func TestAStartThatDoesNotStartSaysWhy(t *testing.T) {
 		if test.fault != 0 {
 			model.Inject(test.fault)
 		}
-		fixture := startHosted(t, model, 20*time.Millisecond)
+		fixture := startKeepingWithTimeout(t, model, 20*time.Millisecond)
+		fixture.upload("part.gcode", []byte(safeSlice))
 		var got problemBody
 		answer := fixture.call(http.MethodPost, "/print/start", test.body, &got)
 		if answer.Code != test.code || !strings.Contains(got.Detail, test.detail) {
@@ -112,8 +116,8 @@ func TestAStartThatDoesNotStartSaysWhy(t *testing.T) {
 }
 
 func TestAFileIsUploadedListedRenamedStartedAndDeleted(t *testing.T) {
-	fixture := startHosted(t, simulation.New(nil), 0)
-	content := []byte("G1 X1\n;LAYER_CHANGE\nG1 X2\n;LAYER_CHANGE\n")
+	fixture := startKeeping(t, simulation.New(nil))
+	content := []byte("; filament_type = PLA\nG1 X1\n;LAYER_CHANGE\nG1 X2 E1\n;LAYER_CHANGE\n")
 
 	if answer := fixture.upload("part.gcode", content); answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), `"path":"/local/part.gcode"`) {
 		t.Fatalf("the upload answered %d %s", answer.Code, answer.Body)
@@ -135,6 +139,10 @@ func TestAFileIsUploadedListedRenamedStartedAndDeleted(t *testing.T) {
 	if answer := fixture.call(http.MethodGet, "/files/details?path=/local/bracket.gcode", "", &details); answer.Code != http.StatusOK || details.Details["FileInfo"] == nil {
 		t.Fatalf("the details answered %d %s", answer.Code, answer.Body)
 	}
+	if answer := fixture.call(http.MethodPost, "/print/start", `{"filename":"bracket.gcode"}`, nil); answer.Code != http.StatusConflict {
+		t.Fatal("started without a kept copy")
+	}
+	fixture.upload("bracket.gcode", content)
 	if answer := fixture.call(http.MethodPost, "/print/start", `{"filename":"bracket.gcode"}`, nil); answer.Code != http.StatusOK {
 		t.Fatalf("the start answered %d %s", answer.Code, answer.Body)
 	}
@@ -242,7 +250,7 @@ func TestTheFeederAndThePowerLossAnswer(t *testing.T) {
 	if answer := fixture.call(http.MethodGet, "/materials", "", &materials); answer.Code != http.StatusOK || len(materials.Feeders) != 1 || len(materials.Feeders[0].Trays) != 2 {
 		t.Fatalf("answered %d %s", answer.Code, answer.Body)
 	}
-	if loaded := materials.Feeders[0].Trays[0]; loaded.State != "loaded" || loaded.IsActive || loaded.FilamentType != "PLA" || loaded.NozzleMaximumCelsius != 230 {
+	if loaded := materials.Feeders[0].Trays[0]; loaded.State != "in-use" || !loaded.IsActive || loaded.FilamentType != "PLA" || loaded.NozzleMaximumCelsius != 230 {
 		t.Fatalf("the loaded tray reads %+v", loaded)
 	}
 	if answer := fixture.call(http.MethodPost, "/machine/power-loss", `{"action":"resume"}`, nil); answer.Code != http.StatusOK {
@@ -267,5 +275,41 @@ func TestTheCameraGivesAPictureAndTheVideo(t *testing.T) {
 	without := start(t, nil)
 	if answer := without.call(http.MethodGet, "/camera/snapshot", "", nil); answer.Code != http.StatusNotImplemented {
 		t.Fatalf("a server with no camera answered %d", answer.Code)
+	}
+}
+
+// The first accepted start on 2026-12-22, including the interval after
+// Stop on the printer's screen. The last task was still the previous job.
+func TestPreparationWithoutWork(t *testing.T) {
+	state := printer.State{Job: printer.Job{TaskID: "past", Outcome: printer.OutcomeComplete}}
+	report := sdcp.Status{MachineStates: []sdcp.MachineState{sdcp.MachinePrinting}}
+	for _, point := range []struct {
+		stamp   string
+		stalled bool
+	}{
+		{"20:21:49.299833625", false}, {"20:22:49.275795571", false}, {"20:22:55.32140742", true}, {"20:24:25.311566686", true},
+	} {
+		at, err := time.Parse(time.RFC3339Nano, "2026-12-22T"+point.stamp+"Z")
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, _ = printer.Observe(state, at, report)
+		got := statusOf(state, at)
+		if got.Phase != printer.PhasePreparing || got.Job != nil || got.PreparationStalled != point.stalled {
+			t.Fatalf("%s: %+v", point.stamp, got)
+		}
+	}
+	for _, change := range []func(*sdcp.Status){func(s *sdcp.Status) { s.Position.X = 236.5 }, func(s *sdcp.Status) { s.BedTarget = 60 }, func(s *sdcp.Status) { s.Print.Status = sdcp.PrintPreheating }} {
+		next := report
+		change(&next)
+		got, _ := printer.Observe(state, state.ObservedAt.Add(time.Second), next)
+		if got.PreparationStalled() {
+			t.Fatal("missed activity")
+		}
+	}
+	offline, _ := printer.Disconnect(state, state.ObservedAt)
+	back, _ := printer.Observe(offline, state.ObservedAt.Add(time.Minute), report)
+	if offline.PreparationStalled() || back.PreparationStalled() {
+		t.Fatal("counted a disconnect as evidence")
 	}
 }
