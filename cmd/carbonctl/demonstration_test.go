@@ -5,10 +5,13 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strconv"
 	"syscall"
 	"testing"
 	"time"
 
+	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
 	"git.kuhree.com/kuhree.com/carbonctl/simulation"
 )
 
@@ -19,7 +22,47 @@ const (
 	demonstrationTickInterval       = 500 * time.Millisecond
 	demonstrationLayers             = 400
 	demonstrationFilename           = "bracket.gcode"
+	// demonstrationGCodeEnvironment names a G-code file to print in place of
+	// the made-up one, and demonstrationSpeedEnvironment how many times
+	// faster than its feed rates.
+	demonstrationGCodeEnvironment = "CARBONCTL_DEMONSTRATION_GCODE"
+	demonstrationSpeedEnvironment = "CARBONCTL_DEMONSTRATION_SPEED"
+	demonstrationSpeed            = 20
+	demonstrationStatusInterval   = time.Second
 )
+
+// demonstrationModel is the printer with the file to print. With a G-code
+// file the toolpath is returned too.
+func demonstrationModel(t *testing.T) (*simulation.Printer, string, *simulation.Toolpath) {
+	t.Helper()
+	filePath := os.Getenv(demonstrationGCodeEnvironment)
+	if filePath == "" {
+		return simulation.New(map[string]int{demonstrationFilename: demonstrationLayers}), demonstrationFilename, nil
+	}
+	content, err := os.ReadFile(filePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := simulation.New(nil)
+	model.Now = time.Now
+	name := filepath.Base(filePath)
+	model.AddFile(name, content, time.Now())
+	toolpath := simulation.PlanToolpath(content)
+	return model, name, &toolpath
+}
+
+func speedFromEnvironment(t *testing.T) float64 {
+	t.Helper()
+	text := os.Getenv(demonstrationSpeedEnvironment)
+	if text == "" {
+		return demonstrationSpeed
+	}
+	speed, err := strconv.ParseFloat(text, 64)
+	if err != nil || speed <= 0 {
+		t.Fatalf("%s is %q, not a positive number", demonstrationSpeedEnvironment, text)
+	}
+	return speed
+}
 
 // TestDemonstration is the whole server with a print underway on the
 // simulated printer, for a person or a browser test to open the pages
@@ -31,7 +74,9 @@ func TestDemonstration(t *testing.T) {
 	if address == "" {
 		t.Skip(demonstrationAddressEnvironment + " is not set")
 	}
-	host := simulation.NewHost(simulation.New(map[string]int{demonstrationFilename: demonstrationLayers}))
+	model, filename, toolpath := demonstrationModel(t)
+	speed := speedFromEnvironment(t)
+	host := simulation.NewHost(model)
 	defer host.Close()
 	listener, err := listenOnLoopback(address)
 	if err != nil {
@@ -46,6 +91,7 @@ func TestDemonstration(t *testing.T) {
 
 	server := "http://" + listener.Addr().String()
 	started := false
+	var printingSince time.Time
 	ticker := time.NewTicker(demonstrationTickInterval)
 	defer ticker.Stop()
 	for {
@@ -57,10 +103,25 @@ func TestDemonstration(t *testing.T) {
 			return
 		case <-ticker.C:
 			if !started {
-				started = run(ctx, []string{"start", "--filename", demonstrationFilename, "--server", server}, io.Discard, io.Discard) == nil
+				started = run(ctx, []string{"start", "--filename", filename, "--server", server}, io.Discard, io.Discard) == nil
 				continue
 			}
-			host.Tick()
+			isPrinting := false
+			host.With(func(printer *simulation.Printer) { isPrinting = printer.Status().Print.Status == sdcp.PrintPrinting })
+			if toolpath == nil || !isPrinting {
+				host.Tick()
+				continue
+			}
+			if printingSince.IsZero() {
+				printingSince = time.Now()
+				ticker.Reset(demonstrationStatusInterval)
+			}
+			var frame []byte
+			host.With(func(printer *simulation.Printer) {
+				printer.Show(toolpath.At(time.Since(printingSince).Seconds() * speed))
+				frame = printer.StatusFrame()
+			})
+			host.Push(frame)
 		}
 	}
 }

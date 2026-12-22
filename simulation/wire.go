@@ -76,8 +76,11 @@ func (printer *Printer) StatusFrame() []byte {
 
 func (printer *Printer) fileList() []sdcp.File {
 	files := make([]sdcp.File, 0, len(printer.files))
-	for name, layers := range printer.files {
-		files = append(files, sdcp.File{Path: "/local/" + name, Kind: sdcp.KindFile, TotalLayers: layers})
+	for name, stored := range printer.files {
+		files = append(files, sdcp.File{
+			Path: "/local/" + name, Kind: sdcp.KindFile, TotalLayers: stored.layers,
+			Bytes: int64(len(stored.content)), CreatedAt: stored.createdAt.Unix(),
+		})
 	}
 	sort.Slice(files, func(left, right int) bool { return files[left].Path < files[right].Path })
 	return files

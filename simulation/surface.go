@@ -67,20 +67,20 @@ func (printer *Printer) surface(command sdcp.Command, raw json.RawMessage) (fiel
 	case sdcp.CommandRenameFile:
 		var parameters sdcp.RenameFile
 		decode(&parameters)
-		layers, found := printer.files[path.Base(parameters.From)]
+		stored, found := printer.files[path.Base(parameters.From)]
 		if !found {
 			return nil, 1, false
 		}
 		delete(printer.files, path.Base(parameters.From))
-		printer.files[path.Base(parameters.To)] = layers
+		printer.files[path.Base(parameters.To)] = stored
 	case sdcp.CommandFileDetails:
 		var parameters sdcp.InDirectory
 		decode(&parameters)
-		layers, found := printer.files[path.Base(parameters.Path)]
+		stored, found := printer.files[path.Base(parameters.Path)]
 		if !found {
 			return nil, 1, false
 		}
-		return map[string]any{"FileInfo": map[string]any{"name": parameters.Path, "TotalLayers": layers, "ColorMapping": []any{}}}, sdcp.Accepted, false
+		return map[string]any{"FileInfo": map[string]any{"name": parameters.Path, "TotalLayers": stored.layers, "ColorMapping": []any{}}}, sdcp.Accepted, false
 	case sdcp.CommandListHistory:
 		ids := []string{}
 		for index := len(printer.history) - 1; index >= 0; index-- {
@@ -210,6 +210,6 @@ func (printer *Printer) Upload(piece Piece) error {
 	if hex.EncodeToString(sum[:]) != piece.MD5 || printer.faults[FaultCorruptUpload] {
 		return fmt.Errorf("the file's MD5 does not match")
 	}
-	printer.files[piece.Name] = max(1, bytes.Count(received.Bytes(), []byte(";LAYER_CHANGE")))
+	printer.AddFile(piece.Name, received.Bytes(), printer.now())
 	return nil
 }

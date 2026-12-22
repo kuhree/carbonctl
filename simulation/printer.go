@@ -7,6 +7,7 @@ package simulation
 import (
 	"bytes"
 	"fmt"
+	"time"
 
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
 )
@@ -36,7 +37,7 @@ var preparation = []sdcp.PrintStatus{
 
 type Printer struct {
 	status          sdcp.Status
-	files           map[string]int
+	files           map[string]file
 	faults          map[Fault]bool
 	tasksStarted    int
 	preparationStep int
@@ -48,13 +49,15 @@ type Printer struct {
 
 	// VideoAddress is what the printer names as its camera's address.
 	VideoAddress string
+	// Now is when an uploaded file is created; nil is one fixed time.
+	Now func() time.Time
 }
 
 // New is an idle printer holding the files given, each with its layer count.
 func New(files map[string]int) *Printer {
-	printer := &Printer{files: map[string]int{}, faults: map[Fault]bool{}}
+	printer := &Printer{files: map[string]file{}, faults: map[Fault]bool{}}
 	for name, layers := range files {
-		printer.files[name] = layers
+		printer.files[name] = file{layers: layers, createdAt: printer.now()}
 	}
 	printer.status.MachineStates = []sdcp.MachineState{sdcp.MachineIdle}
 	printer.status.Print.SpeedPercent = 100
@@ -100,7 +103,7 @@ func (printer *Printer) start(filename string) sdcp.Acknowledgement {
 	if printer.jobUnderway() || printer.hung {
 		return 1
 	}
-	layers, found := printer.files[filename]
+	stored, found := printer.files[filename]
 	if !found {
 		return 2
 	}
@@ -120,7 +123,7 @@ func (printer *Printer) start(filename string) sdcp.Acknowledgement {
 		Status:       preparation[0],
 		TaskID:       fmt.Sprintf("task-%d", printer.tasksStarted),
 		Filename:     filename,
-		TotalLayers:  layers,
+		TotalLayers:  stored.layers,
 		SpeedPercent: 100,
 	}
 	if printer.faults[FaultLateTask] {

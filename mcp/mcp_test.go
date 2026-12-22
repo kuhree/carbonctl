@@ -72,6 +72,19 @@ func text(result *sdk.CallToolResult) string {
 	return content.Text
 }
 
+func TestAnOperationThatAnswersWithAFileIsNoTool(t *testing.T) {
+	operations, err := client.Operations(api.Document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, offered := range map[string]bool{"get_gcode": false, "get_snapshot": true} {
+		operation, found := client.Find(operations, id)
+		if !found || Offered(operation) != offered {
+			t.Errorf("%s: found %v, offered %v", id, found, Offered(operation))
+		}
+	}
+}
+
 func TestEveryOfferedOperationIsATool(t *testing.T) {
 	fixture := connect(t, nil)
 	listed, err := fixture.session.ListTools(ctx, nil)

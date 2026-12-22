@@ -19,6 +19,7 @@ The core is pure and the shell is thin: a package either decides (no clock, no s
 - `store`: the append-only log of events. `Store` is the interface; `File` (JSON lines) and `Memory` are its adapters, and every adapter passes `testStore`. Jobs are derived from the events, never stored beside them.
 - `service`: the printer as clients see it. It feeds the session's messages through `printer.Observe` into the store, applies `printer.Permit` before a command, starts a print and waits for the job to show, and exposes the state as metrics. Shell: it holds no rule of its own.
 - `upload`: sends a file to the printer in pieces over its upload URL. `Pieces` and `ValidName` are pure.
+- `gcode`: the G-code of what is printed, kept in the state directory: from uploads, and read gently from the printer's web server. `Choose`, `Drop` and `Follow` are pure; the store and the reads are the shell.
 - `camera`: the printer's camera. It asks the printer to turn the video on before every read, then takes one frame or passes the stream on. `FirstFrame` is pure.
 - `api`: the HTTP API, plain JSON, registered with huma. `openapi.json` is generated from the registered operations and committed; a test fails when the two differ, and `go test ./api -update` rewrites it. An operation's identity (`get_status`) is its name everywhere: the MCP tool `carbonctl_get_status`, the command `carbonctl get-status`.
 - `client`: calls the API from the OpenAPI document alone. It knows no operation by name. Pure, but for `Call`.
