@@ -883,9 +883,6 @@
             "format": "int64",
             "type": "integer"
           },
-          "warning": {
-            "type": "string"
-          },
           "z_offset_millimetres": {
             "format": "double",
             "type": "number"

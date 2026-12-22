@@ -20,7 +20,6 @@ type Status struct {
 	AgeSeconds         float64                  `json:"age_seconds" doc:"How old that status is."`
 	Phase              printer.Phase            `json:"phase" doc:"What the printer is doing: unknown, idle, busy, preparing, printing, feeding, pausing, paused, resuming, stopping, stopped, complete or failed."`
 	StartingFilename   string                   `json:"starting_filename,omitempty" doc:"The accepted start requested this file. The printer has not named its job yet."`
-	Warning            string                   `json:"warning,omitempty"`
 	PreparationStalled bool                     `json:"preparation_stalled,omitempty" doc:"Preparing with no print status, heater target or reported movement for at least a minute. Even a stop on the screen can leave the printer in this state."`
 	Job                *printer.Job             `json:"job,omitempty" doc:"The job underway, or the last one carbonctl saw."`
 	MachineStates      []int                    `json:"machine_states" doc:"The printer's own machine state codes (SDCP CurrentStatus)."`
@@ -86,9 +85,6 @@ func statusOf(state printer.State, now time.Time) Status {
 		IsLightOn:     bool(status.Light.On),
 		HasFeeder:     bool(status.FeederConnected),
 		IsTimeLapseOn: bool(status.TimeLapse),
-	}
-	if view.PreparationStalled {
-		view.Warning = "Start hung: no heater targets, motion or print status for a minute. Check the screen; do not retry."
 	}
 	if view.Phase == "" {
 		view.Phase = printer.PhaseUnknown

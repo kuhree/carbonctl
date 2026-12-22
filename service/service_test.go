@@ -288,7 +288,7 @@ func TestStartPrintGivesUpOnAFileThatIsNotThere(t *testing.T) {
 	sent := len(fixture.Sent)
 	_, err := fixture.service.StartPrint(ctx, sdcp.StartPrint{Path: "/local/missing.gcode"})
 	var refused StartRefused
-	if !errors.As(err, &refused) || refused.Attempts != 1 || len(fixture.Sent)-sent != 2 || fixture.Sent[sent+1] != sdcp.CommandStatus {
+	if !errors.As(err, &refused) || len(fixture.Sent)-sent != 2 || fixture.Sent[sent+1] != sdcp.CommandStatus {
 		t.Fatalf("got %v after %d commands", err, len(fixture.Sent)-sent)
 	}
 	if !refused.IdleConfirmed {

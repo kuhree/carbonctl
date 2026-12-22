@@ -140,7 +140,7 @@ func (instruments instruments) countDroppedSubscriber(ctx context.Context) {
 	instruments.dropped.Add(ctx, 1)
 }
 
-func (instruments instruments) countStart(ctx context.Context, err error, attempts int) {
+func (instruments instruments) countStart(ctx context.Context, err error) {
 	var refused StartRefused
 	var guarded printer.Refusal
 	outcome := "started"
@@ -154,5 +154,5 @@ func (instruments instruments) countStart(ctx context.Context, err error, attemp
 	case err != nil:
 		outcome = "failed"
 	}
-	instruments.starts.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome), attribute.Bool("retried", attempts > 1)))
+	instruments.starts.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }

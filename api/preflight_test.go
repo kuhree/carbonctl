@@ -75,7 +75,7 @@ func TestOnlyOneRequestEvenOnRefusalOrHang(t *testing.T) {
 			f.tick()
 			var status Status
 			f.call(http.MethodGet, "/status", "", &status)
-			if !status.PreparationStalled || status.StartingFilename != "part.gcode" || !strings.Contains(status.Warning, "hung") {
+			if !status.PreparationStalled || status.StartingFilename != "part.gcode" {
 				t.Fatal(status)
 			}
 			f.call(http.MethodPost, "/print/start", `{"filename":"part.gcode"}`, &got)

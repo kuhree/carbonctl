@@ -14,7 +14,6 @@ import (
 // StartRefused is the printer saying no to a start.
 type StartRefused struct {
 	Acknowledgement sdcp.Acknowledgement
-	Attempts        int
 	IdleConfirmed   bool
 }
 
@@ -36,18 +35,16 @@ var ErrStartNotConfirmed = errors.New("hung: the printer accepted the start but 
 // job can still be empty: the printer names the task some time after it
 // begins. A refusal is final.
 func (service *Service) StartPrint(ctx context.Context, parameters sdcp.StartPrint) (started printer.State, err error) {
-	attempts := 0
-	defer func() { service.instruments.countStart(ctx, err, attempts) }()
+	defer func() { service.instruments.countStart(ctx, err) }()
 	updates, cancel := service.Subscribe()
 	defer func() { cancel() }()
 	before := service.State()
-	attempts++
 	response, err := service.Send(ctx, sdcp.CommandStartPrint, parameters)
 	if err != nil {
 		return printer.State{}, err
 	}
 	if response.Acknowledgement != sdcp.Accepted {
-		refusal := StartRefused{Acknowledgement: response.Acknowledgement, Attempts: attempts}
+		refusal := StartRefused{Acknowledgement: response.Acknowledgement}
 		if response.Acknowledgement == 2 {
 			refusal.IdleConfirmed = service.confirmIdle(ctx)
 		}
