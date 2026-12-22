@@ -20,6 +20,7 @@ const mediaTypeGCode = "text/x-gcode"
 
 // GCode is the kept G-code of what is printed.
 type GCode interface {
+	KeptCopy(filePath string, at time.Time) (gcode.Content, error)
 	Get(ctx context.Context, filePath string, at time.Time) (gcode.Content, error)
 	Keep(ctx context.Context, name string, content io.Reader) error
 }
@@ -42,16 +43,28 @@ func (api *API) keep(ctx context.Context, name string, content []byte) {
 func (api *API) registerGCode() {
 	responses := binary("The G-code.", mediaTypeGCode)
 	responses["304"] = &huma.Response{Description: "The file is the one the If-None-Match header names."}
-	huma.Register(api.huma, huma.Operation{
+	api.registerFile(huma.Operation{
+		OperationID: "get_kept_gcode", Method: http.MethodGet, Path: "/files/gcode/kept", Tags: []string{"files"},
+		Summary: "Read saved G-code without contacting the printer", Responses: responses,
+	}, func(_ context.Context, path string, at time.Time) (gcode.Content, error) {
+		return api.config.GCode.KeptCopy(path, at)
+	})
+	api.registerFile(huma.Operation{
 		OperationID: "get_gcode", Method: http.MethodGet, Path: "/files/gcode", Tags: []string{"files"},
 		Summary:     "Read a file's G-code",
 		Description: "The text of a file, from the server's kept copy or read from the printer and then kept. The read is slow on purpose, so a large file that is not yet kept can take minutes. When the printer is unreachable, a kept copy serves.",
 		Responses:   responses,
-	}, func(ctx context.Context, input *gcodeInput) (*huma.StreamResponse, error) {
+	}, func(ctx context.Context, path string, at time.Time) (gcode.Content, error) {
+		return api.config.GCode.Get(ctx, path, at)
+	})
+}
+
+func (api *API) registerFile(operation huma.Operation, get func(context.Context, string, time.Time) (gcode.Content, error)) {
+	huma.Register(api.huma, operation, func(ctx context.Context, input *gcodeInput) (*huma.StreamResponse, error) {
 		if api.config.GCode == nil {
 			return nil, huma.Error501NotImplemented("this server keeps no G-code")
 		}
-		content, err := api.config.GCode.Get(ctx, input.Path, input.At)
+		content, err := get(ctx, input.Path, input.At)
 		if err != nil {
 			return nil, gcodeProblem(err)
 		}

@@ -192,3 +192,19 @@ func (library *Library) readOnce(ctx context.Context, name string, listed Listed
 	}
 	return Content{}, err
 }
+
+// KeptCopy never lists or reads files on the printer.
+func (library *Library) KeptCopy(filePath string, at time.Time) (Content, error) {
+	name, ok := NameOf(filePath)
+	if !ok {
+		return Content{}, ErrPath
+	}
+	chosen, verdict, err := library.choose(name, nil, at)
+	if err != nil {
+		return Content{}, err
+	}
+	if verdict != Kept {
+		return Content{}, ErrNotKept
+	}
+	return library.open(chosen)
+}

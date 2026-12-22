@@ -9,12 +9,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"syscall"
+	"slices"
 	"time"
-	"unsafe"
 
 	"git.kuhree.com/kuhree.com/carbonctl/api"
 	"git.kuhree.com/kuhree.com/carbonctl/client"
+	"git.kuhree.com/kuhree.com/carbonctl/printer"
 	"git.kuhree.com/kuhree.com/carbonctl/store"
 )
 
@@ -36,6 +36,13 @@ func applyEvent(view watchView, event client.StreamEvent) (watchView, error) {
 			return view, fmt.Errorf("the status event: %w", err)
 		}
 		view.Status = &status
+		if job := status.Job; job != nil && job.Exists() {
+			jobs := view.Jobs
+			if len(jobs) > 0 && jobs[len(jobs)-1].TaskID == job.TaskID {
+				jobs = jobs[:len(jobs)-1]
+			}
+			view.Jobs = append(slices.Clone(jobs[max(0, len(jobs)+1-watchJobsKept):]), *job)
+		}
 	case "record":
 		var record store.Record
 		if err := json.Unmarshal([]byte(event.Data), &record); err != nil {
@@ -49,39 +56,11 @@ func applyEvent(view watchView, event client.StreamEvent) (watchView, error) {
 	return view, nil
 }
 
-// terminalWidth is the width of the terminal the file is, and whether it is
-// one.
-func terminalWidth(file *os.File) (int, bool) {
-	var size struct{ Rows, Columns, WidthPixels, HeightPixels uint16 }
-	_, _, failure := syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), syscall.TIOCGWINSZ, uintptr(unsafe.Pointer(&size)))
-	if failure != 0 {
-		return 0, false
-	}
-	if size.Columns == 0 {
-		return watchWidthDefault, true
-	}
-	return int(size.Columns), true
-}
-
 type watcher struct {
 	caller     client.Client
 	operations []client.Operation
-	output     io.Writer
-	terminal   *os.File
 	view       watchView
-	lastLine   string
-}
-
-func (watcher *watcher) draw() {
-	if watcher.terminal != nil {
-		width, _ := terminalWidth(watcher.terminal)
-		fmt.Fprint(watcher.output, renderWatch(watcher.view, width))
-		return
-	}
-	if line := plainLine(watcher.view); line != watcher.lastLine {
-		watcher.lastLine = line
-		fmt.Fprintln(watcher.output, line)
-	}
+	publish    func(watchView)
 }
 
 func (watcher *watcher) operation(identity string) (client.Operation, error) {
@@ -112,12 +91,14 @@ func (watcher *watcher) loadRecentRecords(ctx context.Context) error {
 	if err := json.Unmarshal(result.Body, &listed); err != nil {
 		return err
 	}
-	watcher.view.Records = listed.Records
+	watcher.view.Records = listed.Records[max(0, len(listed.Records)-watchRecordsKept):]
 	return nil
 }
 
 // follow reads the stream once, drawing after every event, until it ends.
 func (watcher *watcher) follow(ctx context.Context) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	operation, err := watcher.operation("stream_events")
 	if err != nil {
 		return err
@@ -126,6 +107,8 @@ func (watcher *watcher) follow(ctx context.Context) error {
 	if count := len(watcher.view.Records); count > 0 {
 		arguments["after"] = watcher.view.Records[count-1].Sequence
 	}
+	opening := time.AfterFunc(watchRequestTimeout, cancel)
+	defer opening.Stop()
 	response, err := watcher.caller.Open(ctx, operation, arguments, nil)
 	if err != nil {
 		return err
@@ -135,15 +118,21 @@ func (watcher *watcher) follow(ctx context.Context) error {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, problemMaximumBytes))
 		return errors.New(client.Result{StatusCode: response.StatusCode, MediaType: "application/problem+json", Body: body}.Problem())
 	}
+	opening.Stop()
 	var applyErr error
-	err = client.ReadStream(response.Body, func(event client.StreamEvent) bool {
+	timeout := time.AfterFunc(streamTimeout, func() { response.Body.Close() })
+	defer timeout.Stop()
+	err = client.ReadStream(heartbeatReader{response.Body, timeout}, func(event client.StreamEvent) bool {
 		var view watchView
 		if view, applyErr = applyEvent(watcher.view, event); applyErr != nil {
 			return false
 		}
-		view.Problem = ""
+		if event.Name == "status" {
+			view.Problem = ""
+			view.Received = time.Now()
+		}
 		watcher.view = view
-		watcher.draw()
+		watcher.publish(view)
 		return true
 	})
 	if applyErr != nil {
@@ -170,29 +159,74 @@ func watch(ctx context.Context, words []string, output, journal io.Writer) error
 	if err != nil {
 		return err
 	}
-	watcher := &watcher{caller: client.Client{BaseURL: server}, operations: operations, output: output}
+	watcher := &watcher{caller: client.Client{BaseURL: server}, operations: operations}
 	watcher.view.Location = time.Local
-	if file, isFile := output.(*os.File); isFile {
-		if _, isTerminal := terminalWidth(file); isTerminal {
-			watcher.terminal = file
-			fmt.Fprint(output, escapeEnterScreen)
-			defer fmt.Fprint(output, escapeLeaveScreen)
+	if file, ok := output.(*os.File); ok {
+		if _, _, terminal := dimensions(file); terminal {
+			return watcher.terminal(ctx, file)
 		}
 	}
+	last := ""
+	watcher.publish = func(view watchView) {
+		if line := plainLine(view); line != last {
+			fmt.Fprintln(output, line)
+			last = line
+		}
+	}
+	watcher.run(ctx, false)
+	return nil
+}
+
+const (
+	streamTimeout       = 3 * api.StreamHeartbeatInterval
+	watchRequestTimeout = 15 * time.Second
+	watchJobsKept       = 50
+)
+
+type heartbeatReader struct {
+	io.Reader
+	timeout *time.Timer
+}
+
+func (r heartbeatReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if n > 0 {
+		r.timeout.Reset(streamTimeout)
+	}
+	return n, err
+}
+
+func (watcher *watcher) run(ctx context.Context, history bool) {
 	for ctx.Err() == nil {
-		err := watcher.loadRecentRecords(ctx)
+		request, cancel := context.WithTimeout(ctx, watchRequestTimeout)
+		err := watcher.loadRecentRecords(request)
+		if err == nil && history {
+			watcher.loadJobs(request)
+		}
+		cancel()
 		if err == nil {
 			err = watcher.follow(ctx)
 		}
 		if ctx.Err() != nil {
-			break
+			return
 		}
 		watcher.view.Problem = err.Error()
-		watcher.draw()
+		watcher.publish(watcher.view)
 		select {
 		case <-ctx.Done():
 		case <-time.After(watchReconnectDelay):
 		}
 	}
-	return nil
+}
+
+func (watcher *watcher) loadJobs(ctx context.Context) {
+	operation, err := watcher.operation("list_jobs")
+	if err != nil {
+		return
+	}
+	result, err := watcher.caller.Call(ctx, operation, nil, nil)
+	var list struct{ Jobs []printer.Job }
+	if err == nil && !result.IsError() && json.Unmarshal(result.Body, &list) == nil {
+		watcher.view.Jobs = slices.Clone(list.Jobs[max(0, len(list.Jobs)-watchJobsKept):])
+	}
 }

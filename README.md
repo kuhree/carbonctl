@@ -40,6 +40,19 @@ printer is doing, its temperatures and events, and the controls the API
 offers. `carbonctl watch` shows the same status in a terminal and redraws as
 it changes; piped, it prints one line for each change.
 
+In a UTF-8 terminal, watch draws the planned extrusion on the reported layer
+from the server's saved G-code. The diamond marks the reported nozzle position
+when it is in view, not an estimate of how much has printed. With no print
+underway it opens the last job. The read-only keys are:
+
+- `h` / `l`: previous / next layer. The top line still follows the printer.
+- `k` / `j`: older / newer job among the last 50.
+- `f`: follow the latest job and layer again. `q` or Ctrl-C: quit.
+
+Watch never fetches files from the printer. A preview needs a saved copy
+with `;LAYER_CHANGE` markers and supported extrusion moves (G1 or I/J arcs).
+Without one, the status and events still work. Set `NO_COLOR=1` for monochrome.
+
 The print job, the files, the history, the camera, the feeder's filament and
 the machine's settings have operations of their own. `send_command` sends any
 other SDCP command, so nothing the printer can do is out of reach. carbonctl refuses a command only where it would wreck a running print:
