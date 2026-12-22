@@ -112,6 +112,8 @@ function temperatureOf(label, reading, hasHeater) {
 function noteOf(status, phase, connection, isCurrent) {
   if (!status) return "";
   if (!isCurrent) return `${connection.text}. This is the last status carbonctl had.`;
+  const held = status.restart_reason || status.stop_note || status.held_note;
+  if (held) return held;
   if (phase === "failed" && status.error_number) return `The printer reports error ${status.error_number}.`;
   if (phase === "unknown") {
     return `Machine states ${JSON.stringify(status.machine_states ?? [])}, print status ${status.print_status}.`;

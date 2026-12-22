@@ -249,3 +249,33 @@ func TestFinalUnloadCopy(t *testing.T) {
 		})
 	}
 }
+
+// The events of 2026-12-22: Home, then nozzle off while it heated.
+func TestNozzleOffIsHeldWhileAHomeRuns(t *testing.T) {
+	model := simulation.New(nil)
+	f := startKeeping(t, model)
+	f.upload("part.gcode", []byte(safeSlice))
+	f.call(http.MethodPost, "/machine/home", `{"axes":"XYZ"}`, nil)
+	for _, request := range []struct{ path, body string }{
+		{"/machine/settings", `{"nozzle_target_celsius":0}`},
+		{"/commands/403", `{"parameters":{"TempTargetNozzle":0}}`},
+	} {
+		var got CommandResult
+		if answer := f.call(http.MethodPost, request.path, request.body, &got); answer.Code != http.StatusOK || got.Note != printer.HeldNote(0) {
+			t.Fatal(answer.Body)
+		}
+	}
+	if slices.Contains(f.link.Sent, sdcp.CommandSetStatus) {
+		t.Fatal("sent during the Home")
+	}
+	f.now = f.now.Add(printer.HomeTimeLimit)
+	f.tick()
+	f.service.Advance(t.Context())
+	if !slices.Contains(f.link.Sent, sdcp.CommandSetStatus) {
+		t.Fatal("the held request was lost")
+	}
+	var refused problemBody
+	if answer := f.call(http.MethodPost, "/print/start", `{"filename":"part.gcode"}`, &refused); answer.Code != http.StatusConflict || !strings.Contains(refused.Detail, "needs a restart") {
+		t.Fatal(answer.Body)
+	}
+}

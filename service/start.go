@@ -64,6 +64,7 @@ func (service *Service) StartPrint(ctx context.Context, parameters sdcp.StartPri
 		}
 	}
 	service.mutex.Lock()
+	service.startedAt, service.stopPending = service.config.Now(), false
 	if !service.state.Job.Active() || service.state.Job.Filename == "" {
 		service.state.StartingFilename = path.Base(parameters.Path)
 	}

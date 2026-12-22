@@ -41,6 +41,10 @@
           "name": {
             "type": "string"
           },
+          "note": {
+            "description": "What carbonctl holds back for now.",
+            "type": "string"
+          },
           "phase": {
             "description": "Confirmed transition, not necessarily finished.",
             "type": "string"
@@ -821,6 +825,10 @@
             "description": "Whether the filament feeder (CANVAS) is connected.",
             "type": "boolean"
           },
+          "held_note": {
+            "description": "A nozzle request waiting for a Home to finish.",
+            "type": "string"
+          },
           "is_connected": {
             "description": "Whether carbonctl's connection to the printer is up.",
             "type": "boolean"
@@ -871,12 +879,20 @@
             "format": "int64",
             "type": "integer"
           },
+          "restart_reason": {
+            "description": "Why the printer needs a restart before the next start.",
+            "type": "string"
+          },
           "speed_percent": {
             "format": "int64",
             "type": "integer"
           },
           "starting_filename": {
             "description": "The accepted start requested this file. The printer has not named its job yet.",
+            "type": "string"
+          },
+          "stop_note": {
+            "description": "An accepted stop the printer has not acted on yet.",
             "type": "string"
           },
           "temperatures": {

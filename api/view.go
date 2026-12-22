@@ -21,6 +21,9 @@ type Status struct {
 	Phase              printer.Phase            `json:"phase" doc:"What the printer is doing: unknown, idle, busy, preparing, printing, feeding, pausing, paused, resuming, stopping, stopped, complete or failed."`
 	StartingFilename   string                   `json:"starting_filename,omitempty" doc:"The accepted start requested this file. The printer has not named its job yet."`
 	PreparationStalled bool                     `json:"preparation_stalled,omitempty" doc:"Preparing with no print status, heater target or reported movement for at least a minute. Even a stop on the screen can leave the printer in this state."`
+	HeldNote           string                   `json:"held_note,omitempty" doc:"A nozzle request waiting for a Home to finish."`
+	RestartReason      string                   `json:"restart_reason,omitempty" doc:"Why the printer needs a restart before the next start."`
+	StopNote           string                   `json:"stop_note,omitempty" doc:"An accepted stop the printer has not acted on yet."`
 	Job                *printer.Job             `json:"job,omitempty" doc:"The job underway, or the last one carbonctl saw."`
 	MachineStates      []int                    `json:"machine_states" doc:"The printer's own machine state codes (SDCP CurrentStatus)."`
 	PrintStatus        int                      `json:"print_status" doc:"The printer's own print status code (SDCP PrintInfo.Status)."`
@@ -85,6 +88,11 @@ func statusOf(state printer.State, now time.Time) Status {
 		IsLightOn:     bool(status.Light.On),
 		HasFeeder:     bool(status.FeederConnected),
 		IsTimeLapseOn: bool(status.TimeLapse),
+		HeldNote:      state.HeldNote,
+		StopNote:      state.StopNote,
+	}
+	if state.RestartNeeded {
+		view.RestartReason = printer.RestartReason
 	}
 	if view.Phase == "" {
 		view.Phase = printer.PhaseUnknown
@@ -159,6 +167,7 @@ func printerOf(attributes sdcp.Attributes) Printer {
 type CommandResult struct {
 	Before          printer.Phase `json:"before,omitempty"`
 	Phase           printer.Phase `json:"phase,omitempty" doc:"Confirmed transition, not necessarily finished."`
+	Note            string        `json:"note,omitempty" doc:"What carbonctl holds back for now."`
 	IsPending       bool          `json:"is_pending,omitempty" doc:"Accepted and not yet acted on: a stop during preparation waits for leveling to end."`
 	Command         int           `json:"command" doc:"The SDCP command number."`
 	Name            string        `json:"name"`
