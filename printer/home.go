@@ -7,11 +7,12 @@ import (
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
 )
 
-// A Home heats the nozzle to 140 °C before it moves. On 2026-12-22 the nozzle
-// was turned off while it heated; the Home never moved and the next start
-// waited behind it. That the unfinished Home blocks the printer's queue is
-// likely, not proven. The printer does not report a Home's end, so it is read
-// from what the status shows.
+// A Home heats the nozzle to 140 °C before it moves. One whose nozzle is turned
+// off while it heats waits for good, and setting 140 again releases it with no
+// restart (both seen 2026-12-22). That a print start waits behind such a Home
+// is inferred, not tested. When a Home ends the printer turns its own nozzle
+// off: a target falling from 140 to 0 is the end. The phase stays idle
+// throughout.
 const (
 	HomeNozzleTarget = 140.0
 	// homeHeatTolerance is how close the printer's heat wait has to be.
@@ -32,6 +33,10 @@ type Home struct {
 	// PassedHeat: the nozzle got near 140 °C or the head moved.
 	PassedHeat bool      `json:"passed_heat"`
 	ActiveAt   time.Time `json:"active_at"`
+	// NozzleTarget is the last one reported. Finished: the printer turned the
+	// nozzle off after the Home got past its heating.
+	NozzleTarget float64 `json:"nozzle_target"`
+	Finished     bool    `json:"finished"`
 	// Held is the lower nozzle target waiting for the Home to end.
 	Held *float64 `json:"held_nozzle_target,omitempty"`
 }
@@ -43,13 +48,19 @@ func (home Home) Observe(at time.Time, status sdcp.Status) Home {
 	if !home.PassedHeat && status.NozzleTemperature >= HomeNozzleTarget-homeHeatTolerance {
 		home.PassedHeat, home.ActiveAt = true, at
 	}
+	// A lower target from carbonctl is held, so this fall is the printer's or
+	// its screen's.
+	if home.PassedHeat && home.NozzleTarget == HomeNozzleTarget && status.NozzleTarget == 0 {
+		home.Finished = true
+	}
+	home.NozzleTarget = status.NozzleTarget
 	return home
 }
 
 // Ended says whether a held request may be sent now, and whether the Home
 // stalled: out of time without ever getting past its heating.
 func (home Home) Ended(now time.Time) (ended, stalled bool) {
-	if home.PassedHeat && now.Sub(home.ActiveAt) >= HomeQuiet {
+	if home.Finished || home.PassedHeat && now.Sub(home.ActiveAt) >= HomeQuiet {
 		return true, false
 	}
 	overdue := now.Sub(home.StartedAt) >= HomeTimeLimit

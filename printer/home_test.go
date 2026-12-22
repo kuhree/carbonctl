@@ -59,3 +59,39 @@ func TestStopNote(t *testing.T) {
 		}
 	}
 }
+
+// The Home check of 2026-12-22: nozzle off at 79 °C, nothing moved for two
+// minutes, 140 set again, and the printer turned the nozzle off at the end.
+func TestTheRecordedStuckHomeAndItsRelease(t *testing.T) {
+	at := sdcp.Position{X: 202, Y: 264.5, Z: 12.14}
+	reading := func(target, nozzle, x, y, z float64) sdcp.Status {
+		return sdcp.Status{NozzleTarget: target, NozzleTemperature: nozzle, Position: sdcp.Position{X: x, Y: y, Z: z}}
+	}
+	still := func(target, nozzle float64) sdcp.Status { return reading(target, nozzle, at.X, at.Y, at.Z) }
+	home := Home{StartedAt: clock("23:21:51"), Position: at}
+	observe := func(when string, status sdcp.Status) {
+		home = home.Observe(clock(when), status)
+	}
+	observe("23:21:55", still(140, 32))
+	observe("23:22:04", still(140, 68))
+	observe("23:22:08", still(0, 79)) // turned off while heating
+	observe("23:22:11", still(0, 87))
+	observe("23:24:04", still(0, 59))
+	if ended, _ := home.Ended(clock("23:24:05")); ended || home.PassedHeat || home.Finished {
+		t.Fatalf("the stuck Home: %+v", home)
+	}
+	observe("23:24:10", still(140, 60))
+	observe("23:24:32", still(140, 135))
+	observe("23:24:35", reading(140, 142, 236.5, 406.25, 12.14))
+	observe("23:24:38", reading(140, 142, 236.5, -2.5, 12.14))
+	observe("23:24:42", reading(140, 141, 256.5, 27.5, 12.14))
+	observe("23:24:48", still(140, 141))
+	observe("23:24:57", reading(140, 140, 202, 264.5, 14.36))
+	if home.Finished {
+		t.Fatal("finished while the nozzle target was still 140")
+	}
+	observe("23:25:01", reading(0, 140, 202, 264.5, 14.36))
+	if ended, stalled := home.Ended(clock("23:25:01")); !home.Finished || !ended || stalled {
+		t.Fatalf("the released Home: %+v", home)
+	}
+}
