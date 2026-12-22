@@ -5,6 +5,7 @@ carbonctl is the server that owns one 3D printer (Elegoo Centauri Carbon): it ho
 ## Check
 
 - `nix develop -c go test ./...` while working.
+- `nix develop -c node --test web/*.test.mjs` tests the page's pure modules.
 - `nix flake check` before pushing: it builds the package, which runs the tests.
 - `nix fmt -- *.nix` formats the Nix files (bare `nix fmt` reads stdin).
 
@@ -24,7 +25,7 @@ The core is pure and the shell is thin: a package either decides (no clock, no s
 - `api`: the HTTP API, plain JSON, registered with huma. `openapi.json` is generated from the registered operations and committed; a test fails when the two differ, and `go test ./api -update` rewrites it. An operation's identity (`get_status`) is its name everywhere: the MCP tool `carbonctl_get_status`, the command `carbonctl get-status`.
 - `client`: calls the API from the OpenAPI document alone. It knows no operation by name. Pure, but for `Call`.
 - `mcp`: one MCP tool for each operation the document lists, through `client`.
-- `web`: the page a browser opens at `/`, embedded in the binary: plain HTML, CSS and JavaScript modules with no build step and no request to another origin. `page/operations.js` is the one table of the calls it makes; it offers an operation only when `/openapi.json` lists it. `page/view.js` is pure; `page/page.js` is the shell.
+- `web`: the page a browser opens at `/`, embedded in the binary: plain HTML, CSS and JavaScript modules with no build step and no request to another origin. `page/operations.js` is the one table of the calls it makes; it offers an operation only when `/openapi.json` lists it. `page/view.js` is pure; `page/page.js` is the shell. The preview is `page/preview.js` (shell) with `page/renderer.js` (WebGL 2) and `page/gcode-worker.js`; what it shows is decided by pure modules: `gcode.js` reads a file into a toolpath, `follow.js` finds the head on it, `scene.js` says what is drawn, `camera.js` and `glb.js` do what they are named for.
 - `cmd/carbonctl`: `serve` joins the parts; every other command is one operation, through `client`. Two commands are made of an operation, `stream_events`: `wait` follows it until the job ends, and `watch` is the terminal page, whose rendering is pure (`watch_view.go`).
 - `telemetry`: OpenTelemetry for the process. Traces, metrics and logs go over OTLP to the collector the standard `OTEL_*` variables name; logs also go to standard error.
 
@@ -45,6 +46,8 @@ Rules, in part from TigerBeetle's TigerStyle:
 - **The camera serves nothing until asked.** The video URL answers with no bytes until command 386 turns the stream on (seen 2026-12-12), so `camera` sends it before every read.
 - **A number from the printer may carry a fraction.** The elapsed seconds do while a print runs (seen 2026-12-12), and one field that fails to decode loses the whole status. Decode a count as a float unless a recorded message from a print shows otherwise.
 - **The printer's UDP discovery is not relied on.** It stopped answering on 2026-12-12 while the websocket worked. The session names no mainboard in its first requests and learns the identity from the answers.
+- **An estimate is called one.** The printer reports its layer and the head's position; the path between two reports is worked out from the G-code. The page says which is which, and draws no part when it does not have the file.
+- **The printer's model is generated.** `web/page/printer.glb` is built by the scripts in `web/printer-model`, in millimetres and the printer's own axes, with the G-code origin at zero. Change it there.
 - **What is not measured cannot be fixed.** Everything the shell does to the printer is a span and a metric with its outcome as a label; a new shell package brings its instruments with it.
 - **A function fits on a screen** (about 70 lines) and the standard library is preferred to a dependency.
 
