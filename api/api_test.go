@@ -33,11 +33,12 @@ var update = flag.Bool("update", false, "rewrite openapi.json from the code")
 var epoch = time.Unix(1797100000, 0).UTC()
 
 type fixture struct {
-	t       *testing.T
-	api     *API
-	service *service.Service
-	link    *simulation.Link
-	now     time.Time
+	t        *testing.T
+	api      *API
+	service  *service.Service
+	link     *simulation.Link
+	now      time.Time
+	patience time.Duration
 }
 
 func start(t *testing.T, files map[string]int) *fixture {
@@ -67,6 +68,12 @@ func (fixture *fixture) tick() {
 func (fixture *fixture) call(method, path, body string, target any) *httptest.ResponseRecorder {
 	fixture.t.Helper()
 	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	// A request may wait for a Home this fixture's still clock never ends.
+	if fixture.patience > 0 {
+		ctx, cancel := context.WithTimeout(request.Context(), fixture.patience)
+		defer cancel()
+		request = request.WithContext(ctx)
+	}
 	if body != "" {
 		request.Header.Set("Content-Type", "application/json")
 	}
@@ -413,6 +420,7 @@ func TestRandomCallsNeverBreakTheAPI(t *testing.T) {
 	for seed := range uint64(40) {
 		random := rand.New(rand.NewPCG(hash.Sum64(), seed))
 		fixture := start(t, map[string]int{"part.gcode": 3})
+		fixture.patience = 5 * time.Millisecond
 		if random.IntN(4) == 0 {
 			fixture.link.Printer.Inject(simulation.FaultRefuseNextStart)
 		}

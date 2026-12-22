@@ -39,7 +39,7 @@ func startHosted(t *testing.T, model *simulation.Printer, confirmation time.Dura
 	fixture := &fixture{t: t, now: epoch}
 	now := func() time.Time { return fixture.now }
 	printerService, err := service.New(context.Background(), service.Config{
-		Store: store.NewMemory(), Now: now, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), StartConfirmationTimeout: confirmation, StartResendDelay: time.Millisecond,
+		Store: store.NewMemory(), Now: now, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), StartConfirmationTimeout: confirmation, StartResendDelay: time.Millisecond, HomePollInterval: time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -228,6 +228,8 @@ func TestAnAxisMovesOnlyWhileNoJobIsUnderway(t *testing.T) {
 	if answer := fixture.call(http.MethodPost, "/machine/move", `{"axis":"W","distance_millimetres":1}`, nil); answer.Code != http.StatusUnprocessableEntity {
 		t.Errorf("an axis the printer does not have answered %d", answer.Code)
 	}
+	// A start would wait for the Home sent above; this printer reports no end.
+	fixture = startHosted(t, simulation.New(map[string]int{"part.gcode": 30}), 0)
 	fixture.startPrint("part.gcode")
 	sent := len(fixture.link.Sent)
 	for path, body := range map[string]string{"/machine/move": `{"axis":"Z","distance_millimetres":-5}`, "/machine/home": `{"axes":"XYZ"}`} {

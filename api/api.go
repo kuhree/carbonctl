@@ -45,6 +45,7 @@ type Source interface {
 	Jobs(ctx context.Context) ([]printer.Job, error)
 	Subscribe() (<-chan service.Update, func())
 	StartPrint(ctx context.Context, parameters sdcp.StartPrint) (printer.State, error)
+	CancelWaiting() bool
 }
 
 // Connection is the session to the printer, asked why it is down.
@@ -151,6 +152,8 @@ func problem(err error, onTimeout string) error {
 		return huma.Error413RequestEntityTooLarge(err.Error())
 	case errors.Is(err, session.ErrNotConnected), errors.Is(err, session.ErrDisconnected), errors.Is(err, session.ErrTooManyPending):
 		return huma.Error503ServiceUnavailable(err.Error())
+	case errors.Is(err, service.ErrHomeCancelled), errors.Is(err, service.ErrHomeAbandoned):
+		return huma.Error409Conflict(err.Error())
 	case errors.Is(err, service.ErrStartNotConfirmed):
 		return huma.Error504GatewayTimeout(err.Error())
 	case errors.Is(err, context.DeadlineExceeded):

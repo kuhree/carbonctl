@@ -34,6 +34,13 @@ var ErrStartNotConfirmed = errors.New("hung: the printer accepted the start but 
 // job can still be empty: the printer names the task some time after it
 // begins. Only a "file not found" refusal is sent again.
 func (service *Service) StartPrint(ctx context.Context, parameters sdcp.StartPrint) (started printer.State, err error) {
+	if !service.starting.TryLock() {
+		return printer.State{}, printer.Refusal{Command: sdcp.CommandStartPrint, Reason: "another start is underway; wait for its result"}
+	}
+	defer service.starting.Unlock()
+	if err := service.finishHome(ctx, sdcp.CommandStartPrint); err != nil {
+		return printer.State{}, err
+	}
 	sends := 0
 	defer func() { service.instruments.countStart(ctx, err, sends) }()
 	updates, cancel := service.Subscribe()

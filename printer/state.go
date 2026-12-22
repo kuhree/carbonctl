@@ -41,7 +41,11 @@ type State struct {
 	StartingFilename string
 	// HeldNote, RestartNeeded and StopNote are carbonctl's own knowledge, not
 	// the printer's status; Observe leaves them empty.
-	HeldNote      string
+	HeldNote string
+	// HomePending: a Home carbonctl sent has not ended. HomeNote says what
+	// that means for the next request.
+	HomePending   bool
+	HomeNote      string
 	RestartNeeded bool
 	StopNote      string
 	Phase         Phase

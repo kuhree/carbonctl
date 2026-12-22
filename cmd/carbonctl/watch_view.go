@@ -194,7 +194,7 @@ func summary(view watchView, width int) []watchLine {
 	t := status.Temperatures
 	readings := temperatureText("Nozzle", t.Nozzle) + "  " + temperatureText("Bed", t.Bed) + "  " + temperatureText("Chamber", t.Chamber)
 	lines := []watchLine{{pair(title, "live", width), styleBold}}
-	for _, note := range []string{status.RestartReason, status.StopNote, status.HeldNote} {
+	for _, note := range []string{status.RestartReason, status.HomeNote, status.StopNote, status.HeldNote} {
 		if note != "" {
 			lines = append(lines, watchLine{safeText(note), styleBold})
 		}

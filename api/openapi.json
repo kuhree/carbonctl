@@ -829,6 +829,10 @@
             "description": "A nozzle request waiting for a Home to finish.",
             "type": "string"
           },
+          "home_note": {
+            "description": "An earlier Home is being finished first, or is stuck until the next start or Home.",
+            "type": "string"
+          },
           "is_connected": {
             "description": "Whether carbonctl's connection to the printer is up.",
             "type": "boolean"
@@ -2336,7 +2340,7 @@
     },
     "/print/start": {
       "post": {
-        "description": "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. A file with no kept copy is first read from the printer. A file-not-found refusal is sent again, three times at most. Answers working with evidence, refused with a reason, or hung after 60 seconds without work: a stalled printer needs a restart.",
+        "description": "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. A file with no kept copy is first read from the printer. A stuck Home is finished first, by heating to 140 C again, which takes about a minute. A file-not-found refusal is sent again, three times at most. Answers working with evidence, refused with a reason, or hung after 60 seconds without work: a stalled printer needs a restart.",
         "operationId": "start",
         "requestBody": {
           "content": {

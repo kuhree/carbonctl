@@ -52,7 +52,7 @@ func (api *API) registerPrint() {
 	huma.Register(api.huma, huma.Operation{
 		OperationID: "start", Method: http.MethodPost, Path: "/print/start", Tags: []string{"print"},
 		Summary:     "Start a print of a file on the printer",
-		Description: "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. A file with no kept copy is first read from the printer. A file-not-found refusal is sent again, three times at most. Answers working with evidence, refused with a reason, or hung after 60 seconds without work: a stalled printer needs a restart.",
+		Description: "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. A file with no kept copy is first read from the printer. A stuck Home is finished first, by heating to 140 C again, which takes about a minute. A file-not-found refusal is sent again, three times at most. Answers working with evidence, refused with a reason, or hung after 60 seconds without work: a stalled printer needs a restart.",
 	}, func(ctx context.Context, input *startInput) (*startOutput, error) {
 		generation := api.interrupts.Load()
 		if !api.files.TryLock() {
@@ -73,6 +73,7 @@ func (api *API) registerPrint() {
 		if generation != api.interrupts.Load() {
 			return nil, huma.Error409Conflict("refused: pause or stop requested during checks; check the screen before acting")
 		}
+		earlierHome := api.config.Source.State().HomePending
 		started, err := api.config.Source.StartPrint(ctx, parameters)
 		if err != nil {
 			return nil, problem(err, "no reply to the start, so it may or may not have begun; read the status before starting again")
@@ -82,6 +83,9 @@ func (api *API) registerPrint() {
 		output.Body.Evidence = fmt.Sprintf("print status %d, nozzle target %.0f C, bed target %.0f C; watch the first five layers", started.Status.Print.Status, started.Status.NozzleTarget, started.Status.BedTarget)
 		if path.Base(parameters.Path) != input.Body.Filename {
 			output.Body.Evidence = path.Base(parameters.Path) + " without the final M749 unload as a precaution since December 14; " + output.Body.Evidence
+		}
+		if earlierHome {
+			output.Body.Evidence = "finished an earlier home first; " + output.Body.Evidence
 		}
 		if len(parameters.Slots) > 0 {
 			output.Body.Evidence += "; multi-colour is unproven here"
@@ -127,6 +131,11 @@ func (api *API) control(ctx context.Context, command sdcp.Command) (*commandOutp
 		api.interrupts.Add(1)
 	}
 	source := api.config.Source
+	// Nothing runs yet while a start waits for a Home: cancelling it is the
+	// whole of the stop or pause.
+	if command != sdcp.CommandResumePrint && source.CancelWaiting() && !source.State().Phase.Underway() {
+		return &commandOutput{Body: CommandResult{Command: int(command), Name: command.Name(), IsAccepted: true, Note: "cancelled the request waiting for an earlier home; the nozzle goes off when that home ends"}}, nil
+	}
 	updates, cancel := source.Subscribe()
 	defer cancel()
 	before := source.State().Phase
