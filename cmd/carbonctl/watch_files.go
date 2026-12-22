@@ -1,0 +1,175 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"git.kuhree.com/kuhree.com/carbonctl/api"
+	"git.kuhree.com/kuhree.com/carbonctl/printer"
+)
+
+type page int
+
+const (
+	jobsPage page = iota
+	filesPage
+	fileModel
+	fileLayer
+	jobModel
+)
+const (
+	upKey byte = 128 + iota
+	downKey
+	rightKey
+	leftKey
+)
+
+type browser struct {
+	page     page
+	files    []api.File
+	cursor   int
+	notice   string
+	rotation angle
+	estimate string
+}
+
+func (b browser) opened() api.File {
+	if b.page == fileLayer || b.page == fileModel {
+		return b.files[b.cursor]
+	}
+	return api.File{}
+}
+func (b *browser) listed(files []api.File) {
+	b.files = slices.DeleteFunc(files, func(f api.File) bool { return f.IsFolder })
+	slices.SortStableFunc(b.files, func(a, c api.File) int {
+		return cmp.Or(c.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.Name, c.Name))
+	})
+	b.cursor = 0
+	b.notice = "No files"
+	if files == nil {
+		b.notice = "Could not list files · b retry"
+	}
+}
+
+// navigate reports whether to request a fresh directory listing.
+func (p *preview) navigate(key byte) bool {
+	switch key {
+	case 'f':
+		p.selection = selection{}
+		p.page = jobsPage
+	case 'b':
+		p.page = filesPage
+		p.notice = "Loading files…"
+		p.files = nil
+		p.cursor = 0
+		return true
+	case 8, 127:
+		switch p.page {
+		case fileLayer, fileModel:
+			p.page = filesPage
+		default:
+			p.page = jobsPage
+		}
+		p.Layer = 0
+	default:
+		switch p.page {
+		case filesPage:
+			switch key {
+			case upKey, 'k':
+				p.cursor = max(0, p.cursor-1)
+			case downKey, 'j':
+				p.cursor = max(0, min(len(p.files)-1, p.cursor+1))
+			case '\r', '\n':
+				if len(p.files) > 0 {
+					p.page = fileModel
+					p.rotation = initialAngle
+					p.Layer = 0
+				}
+			}
+		case jobModel, fileModel:
+			p.turn(key)
+		case jobsPage, fileLayer:
+			if key == 'm' && p.job().Exists() {
+				if p.page == fileLayer {
+					p.page = fileModel
+				} else {
+					p.page = jobModel
+				}
+				p.rotation = initialAngle
+			} else if p.page == jobsPage || key == 'h' || key == 'l' {
+				p.selection = p.press(key, len(p.Jobs), p.layer(), len(p.Layers.Paths))
+			}
+		}
+	}
+	return false
+}
+func (p *preview) turn(key byte) {
+	switch key {
+	case leftKey:
+		p.rotation.yaw -= turnRadians
+	case rightKey:
+		p.rotation.yaw += turnRadians
+	case upKey:
+		p.rotation.pitch += turnRadians
+	case downKey:
+		p.rotation.pitch -= turnRadians
+	case 'm', 'h', 'l':
+		if p.page == fileModel {
+			p.page = fileLayer
+		} else {
+			p.page = jobsPage
+		}
+		p.selection = p.press(key, len(p.Jobs), p.layer(), len(p.Layers.Paths))
+	}
+}
+func (b browser) directory(width, height int) []watchLine {
+	if len(b.files) == 0 {
+		return []watchLine{{b.notice, styleBold}}
+	}
+	lines := []watchLine{{pair(fmt.Sprintf("Printer files · %d of %d", b.cursor+1, len(b.files)), "Newest first", width), styleBold}, {pair("  Name", "Size   Layers   Date      ", width), styleDim}}
+	rows := max(1, height-len(lines)-1)
+	first := max(0, min(b.cursor-rows/2, len(b.files)-rows))
+	for i := first; i < min(first+rows, len(b.files)); i++ {
+		f := b.files[i]
+		marker, style := "  ", stylePlain
+		if i == b.cursor {
+			marker, style = "> ", stylePath
+		}
+		size := fmt.Sprintf("%.1f MB", float64(f.Bytes)/1e6)
+		if f.Bytes < 1e6 {
+			size = fmt.Sprintf("%.1f kB", float64(f.Bytes)/1e3)
+		}
+		right := fmt.Sprintf("%9s %8d   %s", size, f.TotalLayers, f.CreatedAt.Format("2006-01-02"))
+		name := safeText(f.Name)
+		space := width - len(right) - 4
+		if space >= 10 && len(name) > space {
+			name = name[:space/2] + "…" + name[len(name)-(space-1)/2:]
+		}
+		lines = append(lines, watchLine{pair(marker+name, right, width), style})
+	}
+	return lines
+}
+func slicerEstimate(data []byte) string {
+	const maximumFieldBytes = 64
+	field := func(label string) string {
+		_, tail, ok := bytes.Cut(data, []byte(label))
+		if !ok {
+			return "—"
+		}
+		line, _, _ := bytes.Cut(tail[:min(len(tail), maximumFieldBytes)], []byte("\n"))
+		return safeText(strings.TrimSpace(string(line)))
+	}
+	grams := field("; total filament used [g] = ")
+	if grams != "—" {
+		grams += " g"
+	}
+	return "Est. " + field("; estimated printing time (normal mode) = ") + " · Filament " + grams
+}
+func (b browser) fileJob() printer.Job {
+	f := b.opened()
+	return printer.Job{TaskID: fmt.Sprintf("file:%s:%d:%s", f.CreatedAt.Format(time.RFC3339Nano), f.Bytes, f.Path), Filename: f.Name}
+}

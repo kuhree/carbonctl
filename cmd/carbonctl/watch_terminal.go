@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"git.kuhree.com/kuhree.com/carbonctl/api"
 	"net/http"
 	"os"
 	"os/signal"
@@ -33,6 +35,33 @@ func dimensions(file *os.File) (int, int, bool) {
 	return min(maximumColumns, max(1, int(size.Col)-1)), min(maximumRows, int(size.Row)), true
 }
 
+type keyDecoder byte
+
+func (d *keyDecoder) decode(k byte) byte {
+	if k == 27 {
+		*d = 27
+		return 0
+	}
+	if *d == 27 && (k == '[' || k == 'O') {
+		*d = keyDecoder(k)
+		return 0
+	}
+	if *d == '[' || *d == 'O' {
+		if k >= ' ' && k < '@' {
+			return 0
+		}
+		*d = 0
+		if k >= 'A' && k <= 'D' {
+			return upKey + k - 'A'
+		}
+		return 0
+	}
+	*d = 0
+	if k >= 128 {
+		return 0
+	}
+	return k
+}
 func keyboard(ctx context.Context, keys chan<- byte) func() {
 	fd := int(os.Stdin.Fd())
 	original, err := unix.IoctlGetTermios(fd, unix.TCGETS)
@@ -51,6 +80,7 @@ func keyboard(ctx context.Context, keys chan<- byte) func() {
 	go func() {
 		descriptors := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 		var key [1]byte
+		var decoder keyDecoder
 		for ctx.Err() == nil {
 			n, err := unix.Poll(descriptors, keyPollMilliseconds)
 			if err == unix.EINTR || err == nil && n == 0 {
@@ -64,7 +94,7 @@ func keyboard(ctx context.Context, keys chan<- byte) func() {
 				return
 			}
 			select {
-			case keys <- key[0]:
+			case keys <- decoder.decode(key[0]):
 			case <-ctx.Done():
 				return
 			}
@@ -74,20 +104,28 @@ func keyboard(ctx context.Context, keys chan<- byte) func() {
 }
 
 type drawing struct {
-	task    string
-	layers  toolpath.Layers
-	message string
+	task     string
+	layers   toolpath.Layers
+	message  string
+	estimate string
 }
 
-func (watcher *watcher) fetch(ctx context.Context, job printer.Job) drawing {
+func (watcher *watcher) fetch(ctx context.Context, job printer.Job, file api.File) drawing {
 	result := drawing{task: job.TaskID, message: "Could not load saved G-code"}
-	operation, err := watcher.operation("get_kept_gcode")
+	identity, timeout := "get_kept_gcode", watchRequestTimeout
+	arguments := map[string]any{"path": job.Filename, "at": job.StartedAt.Format(time.RFC3339Nano)}
+	if file.Path != "" {
+		const fileTimeout = 10 * time.Minute
+		identity, timeout = "get_gcode", fileTimeout
+		arguments = map[string]any{"path": file.Path, "created_at": file.CreatedAt.Format(time.RFC3339Nano), "size_bytes": file.Bytes}
+	}
+	operation, err := watcher.operation(identity)
 	if err != nil {
 		return result
 	}
-	request, cancel := context.WithTimeout(ctx, watchRequestTimeout)
+	request, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	response, err := watcher.caller.Call(request, operation, map[string]any{"path": job.Filename, "at": job.StartedAt.Format(time.RFC3339Nano)}, nil)
+	response, err := watcher.caller.Call(request, operation, arguments, nil)
 	if err != nil {
 		return result
 	}
@@ -95,17 +133,36 @@ func (watcher *watcher) fetch(ctx context.Context, job printer.Job) drawing {
 		result.message = "No saved G-code"
 		return result
 	}
-	if response.IsError() {
+	if response.StatusCode == http.StatusConflict {
+		result.message = "Not saved · reopen when the printer is idle"
 		return result
 	}
+	if response.IsError() || ctx.Err() != nil {
+		return result
+	}
+	result.estimate = slicerEstimate(response.Body)
 	result.layers = toolpath.Slice(response.Body)
 	result.message = "No supported layers in saved G-code"
-	if job.TotalLayers > 0 && len(result.layers.Paths) != 0 && job.TotalLayers != len(result.layers.Paths) {
+	if job.Active() && job.TotalLayers > 0 && len(result.layers.Paths) != 0 && job.TotalLayers != len(result.layers.Paths) {
 		return drawing{task: job.TaskID, message: "Saved layer count differs from printer"}
 	}
 	return result
 }
 
+func (watcher *watcher) listFiles(ctx context.Context, out chan<- []api.File) {
+	request, cancel := context.WithTimeout(ctx, watchRequestTimeout)
+	defer cancel()
+	operation, err := watcher.operation("list_files")
+	var list struct{ Files []api.File }
+	if err == nil {
+		result, err := watcher.caller.Call(request, operation, nil, nil)
+		if err == nil && !result.IsError() && json.Unmarshal(result.Body, &list) == nil {
+			out <- list.Files
+			return
+		}
+	}
+	out <- nil
+}
 func (watcher *watcher) terminal(ctx context.Context, file *os.File) error {
 	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGHUP, syscall.SIGQUIT)
 	resize := make(chan os.Signal, 1)
@@ -137,20 +194,20 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 	var view watchView
 	var previous []watchLine
 	var request copyRequest
+	var listing chan []api.File
+	var last browser
 	for {
-		job := view.job()
-		if request.selectJob(job) {
-			view.Layers = toolpath.Layers{}
-			view.Message = "Loading saved G-code…"
-			view.Layer = 0
-		}
-		if request.ready(job, time.Now(), len(view.Layers.Paths) > 0) {
-			request.attempts++
-			request.loading = true
-			go watcher.loadDrawing(ctx, job, drawings)
+		if request.prepare(&view) {
+			next, cancel := context.WithCancel(ctx)
+			request.cancel = cancel
+			go watcher.loadDrawing(ctx, next, request.job, request.file, drawings)
 		}
 		view.SilentSeconds = time.Since(view.Received).Seconds()
-		lines := watchLines(view, width, height)
+		lines := previous
+		if previous == nil || (view.page != fileModel && view.page != jobModel) || view.page != last.page || view.rotation != last.rotation {
+			lines = watchLines(view, width, height)
+			last = view.browser
+		}
 		if changes := renderChanges(previous, lines, color); changes != "" {
 			if _, err := fmt.Fprint(file, changes); err != nil {
 				return err
@@ -172,12 +229,15 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 			if !ok || key == 'q' || key == 3 {
 				return nil
 			}
-			view.selection = view.press(key, len(view.Jobs), view.layer(), len(view.Layers.Paths))
-		case update := <-updates:
-			update.selection, update.Message, update.Layers = view.selection, view.Message, view.Layers
-			if view.job().TaskID != update.job().TaskID {
-				update.selection = selection{}
+			if view.navigate(key) && listing == nil {
+				listing = make(chan []api.File, 1)
+				go watcher.listFiles(ctx, listing)
 			}
+		case files := <-listing:
+			listing = nil
+			view.listed(files)
+		case update := <-updates:
+			update.acceptPreview(view.preview)
 			if view.Problem != "" && update.Problem == "" && len(view.Layers.Paths) == 0 {
 				request.attempts = 0
 				request.retry = time.Time{}
@@ -185,7 +245,9 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 			view = update
 		case result := <-drawings:
 			request.loading = false
-			if result.task == job.TaskID {
+			if result.task == request.job.TaskID {
+				previous = nil
+				view.estimate = result.estimate
 				view.Layers, view.Message = result.layers, result.message
 				request.retry = time.Now().Add(copyRetryInterval)
 			}
@@ -194,18 +256,55 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 	}
 }
 
+func (v *watchView) acceptPreview(p preview) {
+	jobs := v.Jobs
+	v.preview = p
+	v.Jobs = jobs
+	if p.job().TaskID != v.job().TaskID {
+		v.selection = selection{}
+		if v.page == jobModel {
+			v.page = jobsPage
+		}
+	}
+}
+
 type copyRequest struct {
+	file     api.File
+	cancel   context.CancelFunc
 	job      printer.Job
 	attempts int
 	loading  bool
 	retry    time.Time
 }
 
-func (request *copyRequest) selectJob(job printer.Job) bool {
+func (request *copyRequest) prepare(view *watchView) bool {
+	job := view.job()
+	if view.page == filesPage {
+		if request.file.Path == "" {
+			return false
+		}
+		job = printer.Job{}
+	}
+	if request.selectJob(job, view.opened()) {
+		view.Layers = toolpath.Layers{}
+		view.Message = "Loading saved G-code…"
+		view.Layer = 0
+	}
+	if !request.ready(job, time.Now(), len(view.Layers.Paths) > 0) {
+		return false
+	}
+	request.attempts++
+	request.loading = true
+	return true
+}
+func (request *copyRequest) selectJob(job printer.Job, file api.File) bool {
 	if request.job.TaskID == job.TaskID && request.job.Filename == job.Filename {
 		return false
 	}
-	*request = copyRequest{job: job, loading: request.loading}
+	if request.cancel != nil {
+		request.cancel()
+	}
+	*request = copyRequest{job: job, file: file, loading: request.loading}
 	return true
 }
 
@@ -213,11 +312,14 @@ func (request copyRequest) ready(job printer.Job, now time.Time, hasLayers bool)
 	if request.loading || job.Filename == "" || hasLayers {
 		return false
 	}
-	return request.attempts == 0 || job.Active() && request.attempts < copyAttempts && now.After(request.retry)
+	return request.attempts == 0 || request.file.Path == "" && job.Active() && request.attempts < copyAttempts && now.After(request.retry)
 }
 
-func (watcher *watcher) loadDrawing(ctx context.Context, job printer.Job, drawings chan<- drawing) {
-	result := watcher.fetch(ctx, job)
+func (watcher *watcher) loadDrawing(ctx, request context.Context, job printer.Job, file api.File, drawings chan<- drawing) {
+	result := watcher.fetch(request, job, file)
+	if request.Err() != nil {
+		result = drawing{}
+	}
 	select {
 	case drawings <- result:
 	case <-ctx.Done():
