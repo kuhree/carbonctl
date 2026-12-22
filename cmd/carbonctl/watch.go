@@ -36,7 +36,10 @@ func applyEvent(view watchView, event client.StreamEvent) (watchView, error) {
 			return view, fmt.Errorf("the status event: %w", err)
 		}
 		view.Status = &status
-		if job := status.Job; job != nil && job.Exists() {
+		if status.Phase.Underway() && !jobUnderway(status) {
+			view.Jobs = nil
+		}
+		if job := status.Job; job != nil && job.Exists() && (!status.Phase.Underway() || job.Active()) {
 			jobs := view.Jobs
 			if len(jobs) > 0 && jobs[len(jobs)-1].TaskID == job.TaskID {
 				jobs = jobs[:len(jobs)-1]

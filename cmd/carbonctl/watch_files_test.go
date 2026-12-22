@@ -96,3 +96,72 @@ func FuzzWatchKeys(f *testing.F) {
 		}
 	})
 }
+
+func TestFilterWhileListing(t *testing.T) {
+	v := layerView()
+	v.navigate('b')
+	v.navigate('/')
+	for _, key := range []byte("qBF") {
+		v.navigate(key)
+	}
+	v.listed([]api.File{{Name: "Qbf.gcode", Path: "/local/Qbf.gcode"}, {Name: "second.gcode"}})
+	if len(v.files) != 1 || v.page != filterPage {
+		t.Fatal(v.browser)
+	}
+	v.navigate('x')
+	v.navigate('\n')
+	if !strings.Contains(texts(watchLines(v, 79, 24)), "No matches") {
+		t.Fatal("empty query result")
+	}
+	v.navigate(127)
+	v.navigate('\n')
+	if v.opened().Name != "Qbf.gcode" {
+		t.Fatal(v.browser)
+	}
+	v.navigate(8)
+	if v.page != filterPage || v.query != "qBF" {
+		t.Fatal(v.browser)
+	}
+	v.navigate(27)
+	if v.page != filesPage || len(v.files) != 2 || v.query != "" {
+		t.Fatal(v.browser)
+	}
+}
+func TestModelFollowsThePrint(t *testing.T) {
+	v := layerView()
+	v.navigate('m')
+	var model modelCache
+	frame := func() string { return texts(renderView(v, 79, 24, &model)) }
+	first := frame()
+	if !strings.Contains(first, "0 layers done") || !strings.Contains(first, "42%") || strings.Count(first, "◆") != 2 {
+		t.Fatal(first)
+	}
+	depth := &model.whole.depth[0]
+	v.Status.Position.X = 5
+	if frame() == first || depth != &model.whole.depth[0] {
+		t.Fatal("head update did not reuse projection")
+	}
+	v.Jobs[0].CurrentLayer = 2
+	v.Status.Job.CurrentLayer = 2
+	if !strings.Contains(frame(), "1 layer done") || model.finished != 1 {
+		t.Fatal(frame())
+	}
+	v.Status.Position.Z = 99.25
+	if out := frame(); strings.Contains(out, "◆") || !strings.Contains(out, "nozzle out of view") {
+		t.Fatal(out)
+	}
+	v.Status.Position.Z = 0
+	v.Status.IsConnected = false
+	if strings.Contains(frame(), "◆") || !strings.Contains(frame(), "Printer offline") {
+		t.Fatal(frame())
+	}
+	v.Status.IsConnected = true
+	v.Jobs[0].Outcome = printer.OutcomeStopped
+	if strings.Contains(frame(), "◆") || model.finished != 1 || !strings.Contains(frame(), "stopped") {
+		t.Fatal(frame())
+	}
+	v.Jobs[0].Outcome = printer.OutcomeComplete
+	if strings.Contains(frame(), "◆") || model.finished != 2 || !strings.Contains(frame(), "complete") {
+		t.Fatal(frame())
+	}
+}

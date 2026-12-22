@@ -29,6 +29,7 @@ func TestPlainLine(t *testing.T) {
 		want string
 	}{
 		{watchView{}, "waiting for the printer"},
+		{watchView{Status: &api.Status{IsConnected: true, Phase: printer.PhasePreparing, Job: &printer.Job{Filename: "past.gcode", Outcome: printer.OutcomeComplete}}}, "preparing"},
 		{watchView{Problem: "connection refused"}, "carbonctl is not answering: connection refused"},
 		{watchView{Status: &api.Status{IsConnected: true, Phase: printer.PhaseIdle}}, "idle"},
 		{watchView{Status: &api.Status{IsConnected: true, Phase: printer.PhasePrinting, Job: &job}}, "printing: part.gcode, layer 21 of 50, 42%"},

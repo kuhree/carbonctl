@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	keyPollMilliseconds = 500
-	refreshAgeInterval  = time.Second
-	copyRetryInterval   = 15 * time.Second
-	copyAttempts        = 5
+	escapeWaitMilliseconds = 80
+	keyPollMilliseconds    = 500
+	refreshAgeInterval     = time.Second
+	copyRetryInterval      = 15 * time.Second
+	copyAttempts           = 5
 )
 
 func dimensions(file *os.File) (int, int, bool) {
@@ -82,7 +83,19 @@ func keyboard(ctx context.Context, keys chan<- byte) func() {
 		var key [1]byte
 		var decoder keyDecoder
 		for ctx.Err() == nil {
-			n, err := unix.Poll(descriptors, keyPollMilliseconds)
+			wait := keyPollMilliseconds
+			if decoder == 27 {
+				wait = escapeWaitMilliseconds
+			}
+			n, err := unix.Poll(descriptors, wait)
+			if err == nil && n == 0 && decoder == 27 {
+				decoder = 0
+				select {
+				case keys <- 27:
+				case <-ctx.Done():
+					return
+				}
+			}
 			if err == unix.EINTR || err == nil && n == 0 {
 				continue
 			}
@@ -195,7 +208,7 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 	var previous []watchLine
 	var request copyRequest
 	var listing chan []api.File
-	var last browser
+	var model modelCache
 	for {
 		if request.prepare(&view) {
 			next, cancel := context.WithCancel(ctx)
@@ -203,11 +216,10 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 			go watcher.loadDrawing(ctx, next, request.job, request.file, drawings)
 		}
 		view.SilentSeconds = time.Since(view.Received).Seconds()
-		lines := previous
-		if previous == nil || (view.page != fileModel && view.page != jobModel) || view.page != last.page || view.rotation != last.rotation {
-			lines = watchLines(view, width, height)
-			last = view.browser
+		if view.page != fileModel && view.page != jobModel {
+			model = modelCache{}
 		}
+		lines := renderView(view, width, height, &model)
 		if changes := renderChanges(previous, lines, color); changes != "" {
 			if _, err := fmt.Fprint(file, changes); err != nil {
 				return err
@@ -226,7 +238,7 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 			previous = nil
 			fmt.Fprint(file, "\x1b[H\x1b[2J")
 		case key, ok := <-keys:
-			if !ok || key == 'q' || key == 3 {
+			if !ok || key == 'q' && view.page != filterPage || key == 3 {
 				return nil
 			}
 			if view.navigate(key) && listing == nil {
@@ -279,7 +291,7 @@ type copyRequest struct {
 
 func (request *copyRequest) prepare(view *watchView) bool {
 	job := view.job()
-	if view.page == filesPage {
+	if view.page == filesPage || view.page == filterPage {
 		if request.file.Path == "" {
 			return false
 		}
