@@ -24,6 +24,7 @@
           packages = [
             pkgs.go
             pkgs.gopls
+            pkgs.nodejs
           ];
         };
       });
@@ -31,6 +32,12 @@
       checks = forAll (pkgs: {
         # The build runs `go test ./...`.
         package = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+
+        # The tests of the page's pure modules.
+        page = pkgs.runCommand "carbonctl-page-tests" { nativeBuildInputs = [ pkgs.nodejs ]; } ''
+          node --test ${./web}/*.test.mjs
+          touch $out
+        '';
       });
 
       formatter = forAll (pkgs: pkgs.nixfmt);

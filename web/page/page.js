@@ -1,5 +1,5 @@
-import { bedView } from "./bed.js";
 import { listedOperations, pathOf, requestOf, settingNames } from "./operations.js";
+import { Preview } from "./preview.js";
 import {
   appendRecord,
   describeEvent,
@@ -8,7 +8,6 @@ import {
   describeJob,
   isJobEvent,
   problemDetail,
-  sceneOf,
   titleOf,
   viewOfStatus,
 } from "./view.js";
@@ -29,6 +28,7 @@ const state = {
   records: [],
   printerName: "",
   view: viewOfStatus(null, 0, new Date()),
+  preview: null,
 };
 
 const find = (selector, root = document) => root.querySelector(selector);
@@ -169,6 +169,7 @@ function renderStatus() {
     button.hidden = !view.actions.includes(button.dataset.action) || !state.listed.has(button.dataset.action);
   }
   for (const button of findAll("[data-start]")) button.disabled = !view.canStart;
+  state.preview?.update(state.status, view.isCurrent);
   renderTemperatures(view);
   renderMachine(view);
 }
@@ -205,6 +206,7 @@ async function loadEvents() {
   const answer = await attempt(null, "list_events", { limit: eventsKeptMaximum });
   for (const record of answer?.records ?? []) state.records = appendRecord(state.records, record, eventsKeptMaximum);
   state.records.sort((first, second) => first.sequence - second.sequence);
+  for (const record of state.records) state.preview.layerChanged(record.event);
   renderEvents();
 }
 
@@ -234,6 +236,10 @@ async function loadHistory() {
       return row(described.name, described.detail);
     }),
   );
+}
+
+async function loadMaterials() {
+  if (state.listed.has("get_materials")) state.preview.setSpools(await attempt(null, "get_materials"));
 }
 
 async function loadPrinter() {
@@ -349,7 +355,6 @@ function startCamera() {
 }
 
 function followStream() {
-  const drawBed = bedView(find("#bed-view"));
   const stream = new EventSource(pathOf("stream_events"));
   stream.addEventListener("open", () => {
     state.isStreamOpen = true;
@@ -361,7 +366,6 @@ function followStream() {
   });
   stream.addEventListener("status", (message) => {
     state.status = JSON.parse(message.data);
-    drawBed(sceneOf(state.status));
     state.statusReceivedAtMilliseconds = performance.now();
     state.isStreamOpen = true;
     renderStatus();
@@ -369,10 +373,25 @@ function followStream() {
   stream.addEventListener("record", (message) => {
     const record = JSON.parse(message.data);
     state.records = appendRecord(state.records, record, eventsKeptMaximum);
+    state.preview.layerChanged(record.event);
     renderEvents();
-    if (isJobEvent(record)) loadJobs();
+    if (isJobEvent(record)) {
+      loadJobs();
+      loadMaterials();
+    }
     if (record.event?.kind === "connected") loadPrinter();
   });
+}
+
+function startPreview() {
+  const gcodePathOf = (job) => (state.listed.has("get_gcode") ? pathOf("get_gcode", { filename: job.filename, at: job.started_at }) : null);
+  state.preview = new Preview({ canvas: find("#preview"), note: find("#preview-note") }, gcodePathOf);
+  for (const button of findAll("[data-view]")) {
+    button.addEventListener("click", () => {
+      state.preview.setView(button.dataset.view);
+      for (const other of findAll("[data-view]")) other.setAttribute("aria-pressed", String(other === button));
+    });
+  }
 }
 
 function bindControls() {
@@ -436,10 +455,11 @@ async function begin() {
     showNotice(`The page could not read ${openAPIPath}: ${failure.message}`);
   }
   revealListed();
+  startPreview();
   if (state.listed.has("stream_events")) followStream();
   renderStatus();
   startCamera();
-  await Promise.all([loadPrinter(), loadEvents(), loadJobs(), loadFiles(), loadHistory()]);
+  await Promise.all([loadPrinter(), loadEvents(), loadJobs(), loadFiles(), loadHistory(), loadMaterials()]);
   setInterval(renderStatus, redrawIntervalMilliseconds);
 }
 

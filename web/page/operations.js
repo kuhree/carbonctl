@@ -23,6 +23,10 @@ export const operations = {
     }),
   },
   list_files: { method: "GET", path: "/files" },
+  get_gcode: {
+    method: "GET",
+    path: (given) => `/files/gcode?${new URLSearchParams({ path: `/local/${given.filename}`, at: given.at })}`,
+  },
   upload_file: {
     method: "PUT",
     path: (given) => `/files/${encodeURIComponent(given.file.name)}`,
@@ -30,6 +34,7 @@ export const operations = {
     body: (given) => given.file,
   },
   delete_files: { method: "POST", path: "/files/delete", mediaType: json, body: (given) => ({ paths: [given.file.path] }) },
+  get_materials: { method: "GET", path: "/materials" },
   get_history: { method: "GET", path: "/history" },
   get_snapshot: { method: "GET", path: "/camera/snapshot" },
   stream_camera: { method: "GET", path: "/camera/stream" },
