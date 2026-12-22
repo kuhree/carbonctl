@@ -826,6 +826,10 @@ input[type="checkbox"] {
   font-size: 13px;
   font-weight: 550;
   pointer-events: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .preview-readout:empty,
@@ -906,7 +910,12 @@ input[type="checkbox"] {
   height: var(--control-height);
 }
 
-.now[data-tone="muted"] #preview {
+.preview[data-replay="true"] #preview-now,
+.preview:not([data-replay="true"]) .replay {
+  display: none;
+}
+
+.now[data-tone="muted"] .preview:not([data-replay="true"]) #preview {
   filter: grayscale(1);
 }
 

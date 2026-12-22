@@ -52,6 +52,16 @@
                 <input type="range" id="preview-layer" min="1" max="1" step="1" />
                 <button type="button" class="button small" id="preview-now" disabled>Now</button>
               </div>
+              <div class="choices replay" role="group" aria-label="Replay">
+                <button type="button" class="button small" id="preview-play">Play replay</button>
+                <select id="preview-speed" aria-label="Replay speed">
+                  <option value="0" selected>In a minute</option>
+                  <option value="100">100×</option>
+                  <option value="10">10×</option>
+                  <option value="1">Real speed</option>
+                </select>
+                <button type="button" class="button small" id="preview-close">Close replay</button>
+              </div>
             </div>
             <figcaption id="preview-note" class="quiet" hidden></figcaption>
           </figure>

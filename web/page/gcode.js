@@ -400,11 +400,12 @@ function readCommand(bytes, start, given, reader) {
 
 // stretch fits the times to the slicer's own estimate: at each mark it left
 // in the file the time that remains is known, and the moves between two
-// marks share the difference.
+// marks share the difference. The marks are whole minutes, so the one that says
+// none remain comes while the last layers are still to be laid: it is left out.
 export function stretch(times, anchors, totalSeconds) {
   const marks = [];
   for (const [move, remaining] of anchors) {
-    if (move <= 0 || move >= times.length || remaining >= totalSeconds) continue;
+    if (move <= 0 || move >= times.length || remaining <= 0 || remaining >= totalSeconds) continue;
     const seconds = totalSeconds - remaining;
     const before = marks.at(-1);
     if (before && (move <= before.move || seconds <= before.seconds)) continue;

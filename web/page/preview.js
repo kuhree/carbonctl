@@ -6,6 +6,7 @@ import { blend, cameraOf, pitchMaximum, pitchMinimum } from "./camera.js";
 import { channels, isColour, lookOf } from "./colours.js";
 import { approach, beadAt, carried, follow, layerSpan, placeAt } from "./follow.js";
 import { readModel } from "./glb.js";
+import { drifted, isSteady, played, startOf } from "./replay.js";
 import { Renderer } from "./renderer.js";
 import { laidUpTo, layerOf, leash, movingPartsFor, orbitFor, stageOf, stillPartsFor, stretchesOf, veiledPartsFor, views } from "./scene.js";
 
@@ -30,8 +31,11 @@ export class Preview {
     this.chosenView = "printer";
     this.paint = "filament";
     this.heldLayer = null;
+    this.replay = null;
+    this.replaySpeed = 0;
     this.followed = null;
     this.onShown = () => {};
+    this.onReplayFailed = () => {};
     this.reported = { at: 0 };
     this.angles = structuredClone(views);
     this.status = null;
@@ -48,6 +52,17 @@ export class Preview {
     this.layerBegan = { layer: 0, taskID: "", at: 0 };
     this.stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
     this.begin();
+  }
+
+  // job is the one whose part is drawn.
+  get job() {
+    if (this.replay) return this.replay.job;
+    return this.stage === "none" ? null : this.status.job;
+  }
+
+  get stage() {
+    if (this.replay) return "replay";
+    return this.status ? stageOf(this.status.phase, this.status.job) : "none";
   }
 
   // view is the one chosen, while there is a part to look at.
@@ -114,8 +129,7 @@ export class Preview {
     this.isCurrent = isCurrent;
     this.status = status;
     if (!this.renderer || !status) return;
-    this.stage = stageOf(status.phase, status.job);
-    this.chooseFile(this.stage === "none" ? null : status.job);
+    this.chooseFile();
     if (isNew) this.followStatus(status);
     this.describe();
     this.request();
@@ -139,8 +153,44 @@ export class Preview {
     this.redraw();
   }
 
-  chooseFile(job) {
-    const key = job ? `${job.task_id} ${job.filename}` : "";
+  // startReplay plays a past job again from its file.
+  startReplay(job) {
+    this.replay = { job, seconds: 0, startSeconds: 0, endSeconds: 0, isPlaying: false, speed: this.replaySpeed };
+    this.heldLayer = null;
+    if (this.toolpath && this.file.key === this.keyOf(job)) this.beginReplay();
+    else this.chooseFile();
+    this.describe();
+    this.redraw();
+  }
+
+  beginReplay() {
+    Object.assign(this.replay, startOf(this.toolpath, this.replay.job));
+    if (this.stillMotion.matches) this.replay.seconds = this.replay.endSeconds;
+    else this.replay.isPlaying = true;
+    this.lastFrameAt = performance.now();
+    this.drift = null;
+  }
+
+  togglePlaying() {
+    if (!this.replay || !this.toolpath) return;
+    if (!this.replay.isPlaying && this.replay.seconds >= this.replay.endSeconds) Object.assign(this.replay, startOf(this.toolpath, this.replay.job));
+    this.replay.isPlaying = !this.replay.isPlaying;
+    this.lastFrameAt = performance.now();
+    this.request();
+  }
+
+  setReplaySpeed(speed) {
+    this.replaySpeed = speed;
+    if (this.replay) this.replay.speed = speed;
+  }
+
+  keyOf(job) {
+    return job ? `${job.started_at} ${job.filename}` : "";
+  }
+
+  chooseFile() {
+    const { job } = this;
+    const key = this.keyOf(job);
     if (key === this.file.key) return;
     clearTimeout(this.retry);
     this.worker?.terminate();
@@ -177,6 +227,11 @@ export class Preview {
   }
 
   fileFailed(job, { problem, statusCode }) {
+    if (this.replay) {
+      this.holdLayer(null);
+      this.onReplayFailed(job);
+      return;
+    }
     this.file.state = problem === "failed" ? "unavailable" : problem;
     const isLasting = problem === "unreadable" || (statusCode >= 400 && statusCode < 500);
     if (isLasting || this.file.tries >= retriesMaximum) return;
@@ -187,7 +242,8 @@ export class Preview {
     this.toolpath = toolpath;
     this.file.state = "ready";
     this.renderer.setToolpath(toolpath);
-    if (this.status) this.followStatus(this.status);
+    if (this.replay) this.beginReplay();
+    else if (this.status) this.followStatus(this.status);
     this.redraw();
   }
 
@@ -212,12 +268,13 @@ export class Preview {
     if (state === "reading") text = "Reading the G-code of this print.";
     else if (state === "unavailable") text = "This print's G-code is not available, so only the printer is drawn.";
     else if (state === "unreadable") text = "This print's file holds no path to draw, so only the printer is drawn.";
+    else if (this.replay) text = "Played again from its G-code, with the times the slicer expected. It is not a recording.";
     else if (this.heldLayer !== null) text = "This is the layer you chose, not where the print is now.";
     else if (this.stage === "printing") text = "The head is where the printer last said; between its reports the path is estimated. The speed is what the file asks for.";
     if (this.note.textContent !== text) this.note.textContent = text;
     this.note.hidden = text === "";
-    const job = this.status?.job;
-    const part = this.toolpath && job ? `, with ${job.filename} at layer ${job.current_layer} of ${job.total_layers}` : "";
+    const { job } = this;
+    const part = this.toolpath && job ? `, with ${job.filename}${this.replay ? " played again" : ` at layer ${job.current_layer} of ${job.total_layers}`}` : "";
     const label = `The printer${part}`;
     if (this.canvas.getAttribute("aria-label") !== label) this.canvas.setAttribute("aria-label", label);
   }
@@ -239,7 +296,12 @@ export class Preview {
   // holdLayer shows the part as it is when a layer is done, or for null the
   // print as it is now.
   holdLayer(layer) {
-    this.heldLayer = layer;
+    if (this.replay && layer !== null) this.replay.seconds = Math.min(this.replay.endSeconds, layerSpan(this.toolpath, layer).end);
+    else {
+      this.replay = null;
+      this.heldLayer = layer;
+      this.chooseFile();
+    }
     this.describe();
     this.request();
   }
@@ -260,6 +322,7 @@ export class Preview {
 
   // isLive says whether the picture changes by itself between two readings.
   isLive() {
+    if (this.replay) return this.replay.isPlaying;
     return this.stage === "printing" && this.heldLayer === null && this.isCurrent && this.track?.isMoving && !this.stillMotion.matches;
   }
 
@@ -288,6 +351,10 @@ export class Preview {
 
   // place is where the path stands in this frame.
   place(now, passed) {
+    if (this.replay) {
+      this.replay = played(this.replay, passed);
+      return placeAt(this.toolpath, this.replay.seconds);
+    }
     if (this.heldLayer !== null) return placeAt(this.toolpath, layerSpan(this.toolpath, this.heldLayer).end);
     if (this.stage === "printing" && this.track) {
       const found = this.stillMotion.matches ? this.track.seconds : carried(this.track, now / 1000);
@@ -307,7 +374,8 @@ export class Preview {
       cut = stretchesOf(this.toolpath, place, layer);
       // The bed stands at its layer. The short dips the file makes for a
       // travel are left out: each would draw the whole printer again.
-      if (isHeld || (this.stage === "printing" && this.track?.isOnPath)) [head, bed] = [place.position, this.toolpath.layerHeights[layer] || place.position[2]];
+      if (isHeld || this.replay || (this.stage === "printing" && this.track?.isOnPath)) [head, bed] = [place.position, this.toolpath.layerHeights[layer] || place.position[2]];
+      if (this.replay?.isPlaying && !isSteady(this.replay)) head = this.drift = drifted(this.drift ?? head, head, passed);
       this.invalidate(layer, bed);
       this.report(now, layer, place);
     } else {
@@ -337,13 +405,15 @@ export class Preview {
 
   // report says what is on the picture, a few times a second.
   report(now, layer, place) {
-    const isHeld = this.heldLayer !== null;
+    const isHeld = this.heldLayer !== null || this.replay !== null;
     const isSame = this.reported.layer === layer && this.reported.isHeld === isHeld;
     if (isSame && this.isLive() && now - this.reported.at < reportIntervalMilliseconds) return;
     this.reported = { at: now, layer, isHeld };
-    const bead = place && this.isLive() ? beadAt(this.toolpath, place.move) : null;
-    if (bead) bead.speed *= this.track.rate;
-    this.onShown({ toolpath: place ? this.toolpath : null, paint: this.paint, layer, isHeld, bead });
+    const isReadable = this.isLive() && (!this.replay || isSteady(this.replay));
+    const bead = place && isReadable ? beadAt(this.toolpath, place.move) : null;
+    if (bead && !this.replay) bead.speed *= this.track.rate;
+    const replay = this.replay && { name: this.replay.job.filename, isPlaying: this.replay.isPlaying };
+    this.onShown({ toolpath: place ? this.toolpath : null, paint: this.paint, layer, isHeld, bead, replay });
   }
 
   // invalidate marks the still pictures as out of date when what they show
