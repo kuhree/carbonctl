@@ -211,15 +211,28 @@ async function loadEvents() {
   renderEvents();
 }
 
+function replayButton(job, name) {
+  const button = element("button", "button small", "Replay");
+  button.type = "button";
+  button.setAttribute("aria-label", `Replay ${name}`);
+  button.addEventListener("click", () => {
+    state.preview.startReplay(job);
+    find("#now").scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  });
+  return button;
+}
+
 async function loadJobs() {
   const answer = await attempt(null, "list_jobs");
-  const jobs = (answer?.jobs ?? []).slice(-jobsShownMaximum).reverse().map(describeJob);
+  const jobs = (answer?.jobs ?? []).slice(-jobsShownMaximum).reverse();
   renderRows(
     "#jobs",
     "#jobs-empty",
     jobs.map((job) => {
-      const item = row(job.name, job.detail, job.tone);
-      item.append(element("span", "outcome", job.outcomeText));
+      const described = describeJob(job);
+      const item = row(described.name, described.detail, described.tone);
+      item.append(element("span", "outcome", described.outcomeText));
+      if (job.outcome && job.filename && state.listed.has("get_gcode")) item.append(replayButton(job, described.name));
       return item;
     }),
   );
@@ -389,6 +402,7 @@ function startPreview() {
   state.preview = new Preview({ canvas: find("#preview"), note: find("#preview-note") }, gcodePathOf);
   const controls = new PreviewControls(find(".preview"), state.preview);
   state.preview.onShown = (shown) => controls.show(shown);
+  state.preview.onReplayFailed = (job) => showNotice(`The G-code of ${job.filename} was not kept and could not be read from the printer.`);
 }
 
 function bindControls() {

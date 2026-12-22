@@ -22,6 +22,11 @@ export class PreviewControls {
     this.now = figure.querySelector("#preview-now");
     this.readout = figure.querySelector("#preview-readout");
     this.legend = figure.querySelector("#preview-legend");
+    this.play = figure.querySelector("#preview-play");
+    this.speed = figure.querySelector("#preview-speed");
+    this.play.addEventListener("click", () => preview.togglePlaying());
+    figure.querySelector("#preview-close").addEventListener("click", () => preview.holdLayer(null));
+    this.speed.addEventListener("change", () => preview.setReplaySpeed(Number(this.speed.value)));
     this.bindChoice("view", (view) => preview.setView(view));
     this.bindChoice("paint", (paint) => preview.setPaint(paint));
     this.layer.addEventListener("input", () => preview.holdLayer(Number(this.layer.value)));
@@ -38,13 +43,16 @@ export class PreviewControls {
     }
   }
 
-  // show takes { toolpath, paint, layer, isHeld, bead }. bead is the line
-  // being laid now, or null.
+  // show takes { toolpath, paint, layer, isHeld, bead, replay }. bead is the
+  // line being laid now, or null; replay is { name, isPlaying }, or null.
   show(shown) {
-    const { toolpath, paint, layer, isHeld, bead } = shown;
+    const { toolpath, paint, layer, isHeld, bead, replay } = shown;
+    this.figure.dataset.replay = String(replay !== null);
     this.figure.dataset.part = String(toolpath !== null);
     if (toolpath !== this.toolpath || paint !== this.paint) this.drawLegend(toolpath, paint);
-    setText(this.readout, bead ? `${featureName(bead.feature)}, ${Math.round(bead.speed)} mm/s` : "");
+    const line = bead ? `${featureName(bead.feature)}, ${Math.round(bead.speed)} mm/s` : "";
+    setText(this.readout, [replay && `Replay of ${replay.name}`, line].filter(Boolean).join(" · "));
+    setText(this.play, replay?.isPlaying ? "Pause replay" : "Play replay");
     for (const entry of this.legend.children) entry.toggleAttribute("data-now", paint === "feature" && entry.dataset.key === bead?.feature);
     if (!toolpath) return;
     this.layer.max = String(toolpath.layerCount);
