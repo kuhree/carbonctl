@@ -3,10 +3,11 @@
 // follow.js and camera.js what to show.
 
 import { blend, cameraOf, pitchMaximum, pitchMinimum } from "./camera.js";
-import { approach, carried, follow, placeAt } from "./follow.js";
+import { channels, isColour, lookOf } from "./colours.js";
+import { approach, beadAt, carried, follow, layerSpan, placeAt } from "./follow.js";
 import { readModel } from "./glb.js";
-import { paletteSize, Renderer } from "./renderer.js";
-import { laidUpTo, layerOf, movingPartsFor, orbitFor, stageOf, stillPartsFor, stretchesOf, veiledPartsFor, views } from "./scene.js";
+import { Renderer } from "./renderer.js";
+import { laidUpTo, layerOf, leash, movingPartsFor, orbitFor, stageOf, stillPartsFor, stretchesOf, veiledPartsFor, views } from "./scene.js";
 
 const modelPath = "/page/printer.glb";
 const frameIntervalMilliseconds = 33;
@@ -19,17 +20,19 @@ const radiansPerPixel = 0.008;
 const radiansPerKey = 0.12;
 const retryDelayMilliseconds = 60000;
 const retriesMaximum = 5;
-const filamentDefault = "#f2754e";
-
-const channels = (colour) => [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16) / 255);
-const isColour = (colour) => /^#[0-9a-f]{6}/i.test(colour ?? "");
+const reportIntervalMilliseconds = 250;
 
 export class Preview {
   // elements: { canvas, note }. gcodePathOf(job) is where a job's file is
   // read, or null when the server has no such operation.
   constructor(elements, gcodePathOf) {
     Object.assign(this, { ...elements, gcodePathOf });
-    this.view = "printer";
+    this.chosenView = "printer";
+    this.paint = "filament";
+    this.heldLayer = null;
+    this.followed = null;
+    this.onShown = () => {};
+    this.reported = { at: 0 };
     this.angles = structuredClone(views);
     this.status = null;
     this.isCurrent = false;
@@ -45,6 +48,11 @@ export class Preview {
     this.layerBegan = { layer: 0, taskID: "", at: 0 };
     this.stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
     this.begin();
+  }
+
+  // view is the one chosen, while there is a part to look at.
+  get view() {
+    return this.toolpath && this.stage !== "none" ? this.chosenView : "printer";
   }
 
   begin() {
@@ -139,6 +147,7 @@ export class Preview {
     this.toolpath = null;
     this.track = null;
     this.shownSeconds = -1;
+    this.heldLayer = null;
     this.renderer.setToolpath(null);
     this.file = { key, state: "none", tries: 0 };
     this.redraw();
@@ -203,7 +212,8 @@ export class Preview {
     if (state === "reading") text = "Reading the G-code of this print.";
     else if (state === "unavailable") text = "This print's G-code is not available, so only the printer is drawn.";
     else if (state === "unreadable") text = "This print's file holds no path to draw, so only the printer is drawn.";
-    else if (this.stage === "printing") text = "The head is where the printer last said; between its reports the path is estimated.";
+    else if (this.heldLayer !== null) text = "This is the layer you chose, not where the print is now.";
+    else if (this.stage === "printing") text = "The head is where the printer last said; between its reports the path is estimated. The speed is what the file asks for.";
     if (this.note.textContent !== text) this.note.textContent = text;
     this.note.hidden = text === "";
     const job = this.status?.job;
@@ -212,10 +222,26 @@ export class Preview {
     if (this.canvas.getAttribute("aria-label") !== label) this.canvas.setAttribute("aria-label", label);
   }
 
+  // setView also turns the view back to where it began.
   setView(view) {
-    this.view = view;
+    this.chosenView = view;
+    this.angles[view] = { ...views[view] };
+    this.followed = null;
     this.settleFrom = this.stillMotion.matches ? null : { orbit: this.orbit, at: performance.now() };
     this.redraw();
+  }
+
+  setPaint(paint) {
+    this.paint = paint;
+    this.redraw();
+  }
+
+  // holdLayer shows the part as it is when a layer is done, or for null the
+  // print as it is now.
+  holdLayer(layer) {
+    this.heldLayer = layer;
+    this.describe();
+    this.request();
   }
 
   redraw() {
@@ -234,7 +260,7 @@ export class Preview {
 
   // isLive says whether the picture changes by itself between two readings.
   isLive() {
-    return this.stage === "printing" && this.isCurrent && this.track?.isMoving && !this.stillMotion.matches;
+    return this.stage === "printing" && this.heldLayer === null && this.isCurrent && this.track?.isMoving && !this.stillMotion.matches;
   }
 
   frame(now) {
@@ -262,6 +288,7 @@ export class Preview {
 
   // place is where the path stands in this frame.
   place(now, passed) {
+    if (this.heldLayer !== null) return placeAt(this.toolpath, layerSpan(this.toolpath, this.heldLayer).end);
     if (this.stage === "printing" && this.track) {
       const found = this.stillMotion.matches ? this.track.seconds : carried(this.track, now / 1000);
       this.shownSeconds = this.stillMotion.matches ? found : approach(this.shownSeconds, found, passed, this.track.rate);
@@ -275,13 +302,19 @@ export class Preview {
     let cut = { still: [], moving: [], ghost: [] };
     if (this.toolpath && this.stage !== "none") {
       const place = this.place(now, passed);
-      const layer = this.stage === "waiting" ? 0 : layerOf(this.toolpath, place.move);
+      const isHeld = this.heldLayer !== null;
+      const layer = this.stage === "waiting" && !isHeld ? 0 : layerOf(this.toolpath, place.move);
       cut = stretchesOf(this.toolpath, place, layer);
       // The bed stands at its layer. The short dips the file makes for a
       // travel are left out: each would draw the whole printer again.
-      if (this.stage === "printing" && this.track?.isOnPath) [head, bed] = [place.position, this.toolpath.layerHeights[layer] || place.position[2]];
+      if (isHeld || (this.stage === "printing" && this.track?.isOnPath)) [head, bed] = [place.position, this.toolpath.layerHeights[layer] || place.position[2]];
       this.invalidate(layer, bed);
-    } else this.invalidate(0, bed);
+      this.report(now, layer, place);
+    } else {
+      this.invalidate(0, bed);
+      this.report(now, 0, null);
+    }
+    this.followed = leash(this.followed, head);
     this.aim(now, bed, aspect);
     const camera = cameraOf(this.orbit, aspect);
     const still = stillPartsFor(camera.back, this.view, this.spoolColours);
@@ -289,7 +322,7 @@ export class Preview {
     const bedParts = new Set(["bed", "bed_carriage"]);
     this.renderer.draw({
       camera,
-      look: this.look(),
+      look: lookOf(this.paint, this.toolpath),
       bedPlace: [0, 0, -bed],
       still: { isStale: this.stale.still, parts: [...still, ...moving.filter(({ name }) => bedParts.has(name))], beads: cut.still },
       ghost: { isStale: this.stale.ghost, parts: [], beads: cut.ghost },
@@ -302,6 +335,17 @@ export class Preview {
     this.stale.still = this.stale.ghost = false;
   }
 
+  // report says what is on the picture, a few times a second.
+  report(now, layer, place) {
+    const isHeld = this.heldLayer !== null;
+    const isSame = this.reported.layer === layer && this.reported.isHeld === isHeld;
+    if (isSame && this.isLive() && now - this.reported.at < reportIntervalMilliseconds) return;
+    this.reported = { at: now, layer, isHeld };
+    const bead = place && this.isLive() ? beadAt(this.toolpath, place.move) : null;
+    if (bead) bead.speed *= this.track.rate;
+    this.onShown({ toolpath: place ? this.toolpath : null, paint: this.paint, layer, isHeld, bead });
+  }
+
   // invalidate marks the still pictures as out of date when what they show
   // has changed.
   invalidate(layer, bed) {
@@ -312,7 +356,7 @@ export class Preview {
 
   aim(now, bed, aspect) {
     const bounds = this.toolpath && this.stage !== "none" ? this.toolpath.bounds : null;
-    const goal = orbitFor(this.view, this.angles[this.view], bounds, bed, aspect);
+    const goal = orbitFor(this.view, this.angles[this.view], { bounds, bed, followed: this.followed }, aspect);
     let next = goal;
     if (this.settleFrom?.orbit) {
       const part = Math.min(1, (now - this.settleFrom.at) / (cameraSettleMilliseconds * 2));
@@ -321,15 +365,6 @@ export class Preview {
     } else this.settleFrom = null;
     if (JSON.stringify(next) !== JSON.stringify(this.orbit)) this.stale.still = this.stale.ghost = true;
     this.orbit = next;
-  }
-
-  look() {
-    const palette = new Float32Array(paletteSize * 3);
-    for (let tool = 0; tool < paletteSize; tool++) {
-      const named = this.toolpath?.colours[tool];
-      palette.set(channels(isColour(named) ? named : filamentDefault), tool * 3);
-    }
-    return { paint: 0, palette, ramp: new Float32Array(15), speedMaximum: 1 };
   }
 
   turn(yaw, pitch) {

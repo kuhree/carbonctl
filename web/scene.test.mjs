@@ -5,7 +5,7 @@ import { cameraOf } from "./page/camera.js";
 import { placeAt } from "./page/follow.js";
 import { readGcode } from "./page/gcode.js";
 import { readModel } from "./page/glb.js";
-import { laidUpTo, layerOf, movingPartsFor, orbitFor, stageOf, stillPartsFor, stretchesOf, views } from "./page/scene.js";
+import { laidUpTo, layerOf, leash, movingPartsFor, orbitFor, stageOf, stillPartsFor, stretchesOf, views } from "./page/scene.js";
 
 const job = { current_layer: 2, total_layers: 5 };
 const square = "G1 X20 Y10 E1\nG1 X20 Y20 E1\nG1 X10 Y20 E1\nG1 X10 Y10 E1\n";
@@ -54,8 +54,8 @@ test("the head moves across, the beam back and forth, the bed down", () => {
 });
 
 test("every view keeps what it is about in the picture", () => {
-  for (const aspect of [0.7, 1.6, 2.4]) {
-    const orbit = orbitFor("part", views.part, toolpath.bounds, 1, aspect);
+  for (const aspect of [0.7, 1.6, 2.4]) for (const view of ["printer", "part", "top", "follow"]) {
+    const orbit = orbitFor(view, views[view], { bounds: toolpath.bounds, bed: 1, followed: [15, 15] }, aspect);
     const { matrix } = cameraOf(orbit, aspect);
     for (const x of [10, 20]) for (const y of [10, 20]) for (const z of [-1, 0]) {
       const at = (row) => matrix[row] * x + matrix[4 + row] * y + matrix[8 + row] * z + matrix[12 + row];
@@ -80,4 +80,13 @@ test("the printer's model holds every part the page moves, within its budget", (
   const highest = (name, axis) => Math.max(...model[name].surfaces.flatMap(({ positions }) => [...positions].filter((_, at) => at % 3 === axis)));
   assert.ok(Math.abs(lowest("nozzle", 2)) < 0.01, "the nozzle's tip is at zero");
   assert.ok(Math.abs(highest("bed", 2)) < 0.01, "the bed's top is at zero");
+});
+
+test("the followed point moves only when the head pulls it, and never lets it far", () => {
+  assert.deepEqual(leash(null, [5, 5]), [5, 5]);
+  const still = [50, 50];
+  assert.equal(leash(still, [55, 50]), still);
+  const [x, y] = leash(still, [150, 50]);
+  assert.equal(y, 50);
+  assert.ok(x > 100 && x < 150);
 });

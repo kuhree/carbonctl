@@ -28,11 +28,30 @@
           </div>
           <p id="job-name" class="job-name"></p>
           <p id="phase-note" class="note" hidden></p>
-          <figure class="preview">
-            <canvas id="preview" role="img" aria-label="The printer" tabindex="0" hidden></canvas>
-            <div class="preview-views" role="group" aria-label="View">
-              <button type="button" class="button small" data-view="printer" aria-pressed="true">Printer</button>
-              <button type="button" class="button small" data-view="part" aria-pressed="false">Part</button>
+          <figure class="preview" data-part="false">
+            <div class="preview-picture">
+              <canvas id="preview" role="img" aria-label="The printer" tabindex="0" hidden></canvas>
+              <p id="preview-readout" class="preview-readout"></p>
+            </div>
+            <div class="preview-controls">
+              <div class="choices" role="group" aria-label="View">
+                <button type="button" class="button small" data-view="printer" aria-pressed="true">Printer</button>
+                <button type="button" class="button small" data-view="part" aria-pressed="false">Part</button>
+                <button type="button" class="button small" data-view="top" aria-pressed="false">Top</button>
+                <button type="button" class="button small" data-view="follow" aria-pressed="false">Head</button>
+              </div>
+              <div class="choices" role="group" aria-label="Colors">
+                <span class="quiet">Color by</span>
+                <button type="button" class="button small" data-paint="filament" aria-pressed="true">Filament</button>
+                <button type="button" class="button small" data-paint="feature" aria-pressed="false">Line type</button>
+                <button type="button" class="button small" data-paint="speed" aria-pressed="false">Speed</button>
+              </div>
+              <ul id="preview-legend" class="legend" hidden></ul>
+              <div class="preview-layer">
+                <label id="preview-layer-text" for="preview-layer">Layer</label>
+                <input type="range" id="preview-layer" min="1" max="1" step="1" />
+                <button type="button" class="button small" id="preview-now" disabled>Now</button>
+              </div>
             </div>
             <figcaption id="preview-note" class="quiet" hidden></figcaption>
           </figure>

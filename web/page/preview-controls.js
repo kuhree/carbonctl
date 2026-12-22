@@ -1,0 +1,77 @@
+// The controls under the preview. Shell: it passes what is pressed to the
+// preview and writes what the preview shows.
+import { featureName, legendOf } from "./colours.js";
+
+function made(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+export class PreviewControls {
+  constructor(figure, preview) {
+    this.figure = figure;
+    this.preview = preview;
+    this.layer = figure.querySelector("#preview-layer");
+    this.layerText = figure.querySelector("#preview-layer-text");
+    this.now = figure.querySelector("#preview-now");
+    this.readout = figure.querySelector("#preview-readout");
+    this.legend = figure.querySelector("#preview-legend");
+    this.bindChoice("view", (view) => preview.setView(view));
+    this.bindChoice("paint", (paint) => preview.setPaint(paint));
+    this.layer.addEventListener("input", () => preview.holdLayer(Number(this.layer.value)));
+    this.now.addEventListener("click", () => preview.holdLayer(null));
+  }
+
+  bindChoice(name, choose) {
+    const buttons = [...this.figure.querySelectorAll(`[data-${name}]`)];
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        choose(button.dataset[name]);
+        for (const other of buttons) other.setAttribute("aria-pressed", String(other === button));
+      });
+    }
+  }
+
+  // show takes { toolpath, paint, layer, isHeld, bead }. bead is the line
+  // being laid now, or null.
+  show(shown) {
+    const { toolpath, paint, layer, isHeld, bead } = shown;
+    this.figure.dataset.part = String(toolpath !== null);
+    if (toolpath !== this.toolpath || paint !== this.paint) this.drawLegend(toolpath, paint);
+    setText(this.readout, bead ? `${featureName(bead.feature)}, ${Math.round(bead.speed)} mm/s` : "");
+    for (const entry of this.legend.children) entry.toggleAttribute("data-now", paint === "feature" && entry.dataset.key === bead?.feature);
+    if (!toolpath) return;
+    this.layer.max = String(toolpath.layerCount);
+    if (Number(this.layer.value) !== layer) this.layer.value = String(layer);
+    const text = `Layer ${layer} of ${toolpath.layerCount}`;
+    setText(this.layerText, text);
+    this.layer.setAttribute("aria-valuetext", text);
+    this.now.disabled = !isHeld;
+  }
+
+  drawLegend(toolpath, paint) {
+    [this.toolpath, this.paint] = [toolpath, paint];
+    const { entries, ramp } = legendOf(paint, toolpath);
+    const items = entries.map(({ key, name, colour }) => {
+      const item = made("li", "", name);
+      item.dataset.key = key;
+      item.style.setProperty("--swatch", colour);
+      return item;
+    });
+    if (ramp) {
+      const item = made("li", "ramp");
+      const bar = made("span", "ramp-bar");
+      bar.style.background = `linear-gradient(to right, ${ramp.colours.join(", ")})`;
+      item.append(made("span", "", ramp.lowest), bar, made("span", "", ramp.highest));
+      items.push(item);
+    }
+    this.legend.replaceChildren(...items);
+    this.legend.hidden = items.length === 0;
+  }
+}

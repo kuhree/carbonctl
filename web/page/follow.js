@@ -1,3 +1,5 @@
+import { beadBytes, beadSpeedUnits, features } from "./gcode.js";
+
 // Finds where on its toolpath the printer is. The printer says its layer and
 // the head's position every second or so; between two readings the head is
 // carried along the path at the speed the file gives. Pure: the caller passes
@@ -122,4 +124,17 @@ export function beadsBefore(run, move) {
     else high = middle;
   }
   return low;
+}
+
+// beadAt is the line being laid at a move: what it is for and the speed the
+// file asks for, in mm/s. During a travel it is the line before it.
+export function beadAt(toolpath, move) {
+  let found = null;
+  for (const run of [toolpath.shell, toolpath.inside]) {
+    const bead = beadsBefore(run, move + 1) - 1;
+    if (bead < 0 || (found && run.moves[bead] < found.move)) continue;
+    const at = (bead * beadBytes) / 2;
+    found = { move: run.moves[bead], feature: features[run.beads[at + 7] & 255], speed: run.beads[at + 5] / beadSpeedUnits };
+  }
+  return found;
 }
