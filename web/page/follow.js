@@ -9,10 +9,6 @@ import { beadBytes, beadSpeedUnits, features } from "./gcode.js";
 export const onPathMillimetres = 0.6;
 // Without a new reading the head is carried on for this long, then waits.
 export const carryMaximumSeconds = 5;
-// The head shown catches up with the head found at this many times its speed,
-// and jumps when it is further behind than the limit.
-const catchUpRate = 3;
-const jumpSeconds = 6;
 
 // moveAt is the index of the move underway at this time of the path.
 export function moveAt(times, seconds) {
@@ -104,15 +100,6 @@ export function follow(track, toolpath, reading) {
     earliest: span.start,
     latest: span.end,
   };
-}
-
-// approach moves the time shown toward the time found, so a correction reads
-// as a head that hurries and not as one that jumps.
-export function approach(shownSeconds, foundSeconds, passedSeconds, rate) {
-  const behind = foundSeconds - shownSeconds;
-  if (shownSeconds < 0 || Math.abs(behind) > jumpSeconds) return foundSeconds;
-  const step = passedSeconds * rate * catchUpRate;
-  return shownSeconds + clamp(behind, -step, step);
 }
 
 // beadsBefore counts the beads of a run that are laid before a move.

@@ -3,8 +3,9 @@
 // follow.js and camera.js what to show.
 
 import { blend, cameraOf, pitchMaximum, pitchMinimum } from "./camera.js";
+import { bindCamera } from "./camera-controls.js";
 import { channels, isColour, lookOf } from "./colours.js";
-import { approach, beadAt, carried, follow, layerSpan, placeAt } from "./follow.js";
+import { beadAt, carried, follow, layerSpan, placeAt } from "./follow.js";
 import { readModel } from "./glb.js";
 import { drifted, isSteady, played, startOf } from "./replay.js";
 import { Renderer } from "./renderer.js";
@@ -17,8 +18,6 @@ const frameIntervalMilliseconds = 33;
 const slowFrameMilliseconds = 70;
 const slowFramesMaximum = 15;
 const cameraSettleMilliseconds = 160;
-const radiansPerPixel = 0.008;
-const radiansPerKey = 0.12;
 const retryDelayMilliseconds = 60000;
 const retriesMaximum = 5;
 const reportIntervalMilliseconds = 250;
@@ -79,7 +78,7 @@ export class Preview {
     }
     this.readColours();
     this.loadModel();
-    bindTurning(this);
+    bindCamera(this);
     this.canvas.addEventListener("webglcontextlost", (event) => {
       event.preventDefault();
       this.renderer = null;
@@ -126,11 +125,12 @@ export class Preview {
   // believes it.
   update(status, isCurrent) {
     const isNew = status !== this.status;
+    const freshnessChanged = this.isCurrent !== isCurrent;
     this.isCurrent = isCurrent;
     this.status = status;
     if (!this.renderer || !status) return;
     this.chooseFile();
-    if (isNew) this.followStatus(status);
+    if (isNew || freshnessChanged) this.followStatus(status);
     this.describe();
     this.request();
   }
@@ -251,6 +251,7 @@ export class Preview {
     if (!this.toolpath || this.stage !== "printing") return;
     const began = this.layerBegan;
     const isKnown = began.taskID === status.job.task_id && began.layer === status.job.current_layer;
+    this.newReading = true;
     this.track = follow(this.track, this.toolpath, {
       layer: status.job.current_layer,
       x: status.position_millimetres.x,
@@ -270,7 +271,8 @@ export class Preview {
     else if (state === "unreadable") text = "This print's file holds no path to draw, so only the printer is drawn.";
     else if (this.replay) text = "Played again from its G-code, with the times the slicer expected. It is not a recording.";
     else if (this.heldLayer !== null) text = "This is the layer you chose, not where the print is now.";
-    else if (this.stage === "printing") text = "The head is where the printer last said; between its reports the path is estimated. The speed is what the file asks for.";
+    else if (!this.isCurrent && this.status) text = "Not live. Showing the last report.";
+    else if (this.stage === "printing") text = "Head position is estimated between reports. Speed comes from the file.";
     if (this.note.textContent !== text) this.note.textContent = text;
     this.note.hidden = text === "";
     const { job } = this;
@@ -282,9 +284,16 @@ export class Preview {
   // setView also turns the view back to where it began.
   setView(view) {
     this.chosenView = view;
+    this.zoom = 1;
     this.angles[view] = { ...views[view] };
     this.followed = null;
     this.settleFrom = this.stillMotion.matches ? null : { orbit: this.orbit, at: performance.now() };
+    this.redraw();
+  }
+
+  resetView() {
+    this.angles[this.view] = { ...views[this.view] };
+    this.followed = this.settleFrom = null;
     this.redraw();
   }
 
@@ -357,8 +366,7 @@ export class Preview {
     }
     if (this.heldLayer !== null) return placeAt(this.toolpath, layerSpan(this.toolpath, this.heldLayer).end);
     if (this.stage === "printing" && this.track) {
-      const found = this.stillMotion.matches ? this.track.seconds : carried(this.track, now / 1000);
-      this.shownSeconds = this.stillMotion.matches ? found : approach(this.shownSeconds, found, passed, this.track.rate);
+      this.shownSeconds = this.stillMotion.matches || this.newReading ? this.track.seconds : carried(this.track, now / 1000);
     }
     return placeAt(this.toolpath, laidUpTo(this.stage, this.toolpath, this.status.job, this.shownSeconds));
   }
@@ -370,11 +378,16 @@ export class Preview {
     if (this.toolpath && this.stage !== "none") {
       const place = this.place(now, passed);
       const isHeld = this.heldLayer !== null;
-      const layer = this.stage === "waiting" && !isHeld ? 0 : layerOf(this.toolpath, place.move);
+      const live = !isHeld && !this.replay && this.stage === "printing" && this.track;
+      const layer = live ? live.layer : this.stage === "waiting" && !isHeld ? 0 : layerOf(this.toolpath, place.move);
       cut = stretchesOf(this.toolpath, place, layer);
       // The bed stands at its layer. The short dips the file makes for a
       // travel are left out: each would draw the whole printer again.
-      if (isHeld || this.replay || (this.stage === "printing" && this.track?.isOnPath)) [head, bed] = [place.position, this.toolpath.layerHeights[layer] || place.position[2]];
+      if (isHeld || this.replay || live?.isOnPath) {
+        if (!live || !this.newReading && this.isLive()) head = place.position;
+        bed = this.toolpath.layerHeights[layer] || place.position[2];
+      }
+      this.newReading = false;
       if (this.replay?.isPlaying && !isSteady(this.replay)) head = this.drift = drifted(this.drift ?? head, head, passed);
       this.invalidate(layer, bed);
       this.report(now, layer, place);
@@ -386,7 +399,8 @@ export class Preview {
     this.aim(now, bed, aspect);
     const camera = cameraOf(this.orbit, aspect);
     const still = stillPartsFor(camera.back, this.view, this.spoolColours);
-    const moving = movingPartsFor(head, bed, this.view);
+    const shownHead = this.heldLayer === null ? head : null;
+    const moving = movingPartsFor(shownHead, bed, this.view);
     const bedParts = new Set(["bed", "bed_carriage"]);
     this.renderer.draw({
       camera,
@@ -395,7 +409,7 @@ export class Preview {
       still: { isStale: this.stale.still, parts: [...still, ...moving.filter(({ name }) => bedParts.has(name))], beads: cut.still },
       ghost: { isStale: this.stale.ghost, parts: [], beads: cut.ghost },
       moving: { parts: moving.filter(({ name }) => !bedParts.has(name)), beads: cut.moving },
-      veil: { parts: veiledPartsFor(head, this.view) },
+      veil: { parts: veiledPartsFor(shownHead, this.view) },
       ink: this.ink,
       ghostInk: this.ghostInk,
       lineStrength: this.lineStrength,
@@ -433,6 +447,7 @@ export class Preview {
       next = blend(this.settleFrom.orbit, goal, 1 - (1 - part) ** 3);
       if (part >= 1) this.settleFrom = null;
     } else this.settleFrom = null;
+    next.zoom = this.zoom;
     if (JSON.stringify(next) !== JSON.stringify(this.orbit)) this.stale.still = this.stale.ghost = true;
     this.orbit = next;
   }
@@ -443,33 +458,4 @@ export class Preview {
     angle.pitch = Math.max(pitchMinimum, Math.min(pitchMaximum, angle.pitch + pitch));
     this.redraw();
   }
-}
-
-export function bindTurning(view) {
-  const { canvas } = view;
-  let last = null;
-  canvas.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    last = [event.clientX, event.clientY];
-    canvas.setPointerCapture(event.pointerId);
-    view.isDragging = true;
-  });
-  canvas.addEventListener("pointermove", (event) => {
-    if (!last || !event.isPrimary) return;
-    view.turn((last[0] - event.clientX) * radiansPerPixel, (event.clientY - last[1]) * radiansPerPixel);
-    last = [event.clientX, event.clientY];
-  });
-  for (const kind of ["pointerup", "pointercancel"]) {
-    canvas.addEventListener(kind, () => {
-      last = null;
-      view.isDragging = false;
-    });
-  }
-  canvas.addEventListener("keydown", (event) => {
-    const turns = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
-    const turn = turns[event.key];
-    if (!turn) return;
-    event.preventDefault();
-    view.turn(turn[0] * radiansPerKey, turn[1] * radiansPerKey);
-  });
 }

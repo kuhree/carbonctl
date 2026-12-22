@@ -15,7 +15,7 @@ const featureLooks = {
   "top": ["Top surface", "#e8467f"],
   "bottom": ["Bottom surface", "#8f74e8"],
   "solid-infill": ["Solid infill", "#c069d6"],
-  "sparse-infill": ["Sparse infill", "#b8604f"],
+  "sparse-infill": ["Sparse infill", "#47ead0"],
   "bridge": ["Bridge", "#5fb4ee"],
   "gap-fill": ["Gap fill", "#e8ece9"],
   "support": ["Support", "#4cb782"],

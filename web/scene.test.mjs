@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { Preview } from "./page/preview.js";
+import { zoomBy } from "./page/camera-controls.js";
 import { cameraOf } from "./page/camera.js";
 import { placeAt } from "./page/follow.js";
 import { readGcode } from "./page/gcode.js";
@@ -15,7 +17,7 @@ const toolpath = readGcode(new TextEncoder().encode(
 const drawn = (stretches) => stretches.reduce((sum, { from, to }) => sum + Math.max(0, to - from), 0);
 
 test("the stage says how much of the part to draw", () => {
-  const expected = { idle: "none", unknown: "none", preparing: "waiting", printing: "printing", paused: "printing", feeding: "printing", complete: "whole", stopped: "ended", failed: "ended" };
+  const expected = { idle: "none", unknown: "none", preparing: "printing", printing: "printing", paused: "printing", feeding: "printing", complete: "whole", stopped: "ended", failed: "ended" };
   for (const [phase, stage] of Object.entries(expected)) assert.equal(stageOf(phase, job), stage, phase);
   assert.equal(stageOf("printing", null), "none");
   assert.equal(stageOf("printing", { ...job, current_layer: 0 }), "waiting");
@@ -89,4 +91,52 @@ test("the followed point moves only when the head pulls it, and never lets it fa
   const [x, y] = leash(still, [150, 50]);
   assert.equal(y, 50);
   assert.ok(x > 100 && x < 150);
+});
+
+test("a fresh reading draws its own layer and XY, not the previous estimate", () => {
+  // 2026-12-22, one row per report. Connect the measured points to
+  // stand in for the private file; every xy is on the estimated path.
+  const rows = readFileSync(new URL("./testdata/positions.tsv", import.meta.url), "utf8").trim().split("\n");
+  const reports = rows.map((row) => {
+    const [time, layer, x, y, z] = row.split("\t");
+    return { time, layer: Number(layer), position: { x: Number(x), y: Number(y), z: Number(z) } };
+  });
+  const path = reports.map(({ layer, position: { x, y } }, index) => {
+    const start = layer === reports[index - 1]?.layer ? "" : ";LAYER_CHANGE\n";
+    return start + `G1 X${x} Y${y} Z${layer / 5} E1\n`;
+  });
+  const toolpath = readGcode(new TextEncoder().encode("M83\nG1 X128 Y128 F6000\n" + path.join("")));
+  const preview = Object.create(Preview.prototype);
+  let head, layer;
+  Object.assign(preview, {
+    toolpath, heldLayer: null, replay: null, chosenView: "part", isCurrent: true,
+    status: { phase: "printing", job: { total_layers: 102 }, speed_percent: 100 },
+    layerBegan: {}, track: null, shownSeconds: 0, stillMotion: { matches: false },
+    angles: structuredClone(views), paint: "filament", stale: {}, spoolColours: [],
+    renderer: { draw(frame) { head = frame.moving.parts.find((part) => part.name === "nozzle")?.offset; } },
+    report(_, shown) { layer = shown; },
+  });
+  assert.equal(reports.length, 429);
+  for (const reading of reports) {
+    preview.status.position_millimetres = reading.position;
+    preview.status.job.current_layer = reading.layer;
+    preview.followStatus(preview.status);
+    preview.draw(performance.now(), 0.016, 1);
+    assert.equal(layer, reading.layer, reading.time);
+    assert.deepEqual(head, [reading.position.x, reading.position.y, 0], reading.time);
+  }
+  preview.heldLayer = 3;
+  preview.draw(performance.now(), 0.016, 1);
+  assert.equal(head, undefined);
+  assert.equal(layer, 3);
+});
+
+test("both cameras magnify about the same target without clipping the front", () => {
+  const orbit = orbitFor("printer", views.printer, {}, 1);
+  const normal = cameraOf(orbit, 1);
+  const close = cameraOf({ ...orbit, zoom: zoomBy(1, 2) }, 1);
+  assert.equal(close.scale, 2 * normal.scale);
+  assert.deepEqual(close.eye, normal.eye);
+  assert.equal(zoomBy(1, 100), 8);
+  assert.equal(zoomBy(1, 0), 0.5);
 });

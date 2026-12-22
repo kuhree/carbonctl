@@ -1,5 +1,5 @@
 import { pitchMaximum, pitchMinimum } from "./camera.js";
-import { bindTurning } from "./preview.js";
+import { bindCamera } from "./camera-controls.js";
 import { views } from "./scene.js";
 
 const readTimeoutMilliseconds = 16 * 60 * 1000;
@@ -12,7 +12,7 @@ export class Model {
     this.note = dialog.querySelector("p");
     this.facts = dialog.querySelector("dl");
     dialog.addEventListener("close", () => this.clear());
-    bindTurning(this);
+    bindCamera(this);
     new ResizeObserver(() => this.request()).observe(this.canvas.parentElement);
   }
 
@@ -21,6 +21,7 @@ export class Model {
     this.worker = null;
     this.drawing = false;
     this.angle = null;
+    this.zoom = 1;
     this.canvas.width = 0;
     this.canvas.hidden = this.image.hidden = true;
     this.image.removeAttribute("src");
@@ -77,6 +78,10 @@ export class Model {
       }
       this.facts.append(group);
     }
+    this.resetView();
+  }
+
+  resetView() {
     this.angle = { ...views.part };
     this.request();
   }
@@ -107,7 +112,7 @@ export class Model {
     if (!width || !height) return;
     this.drawing = true;
     this.changed = false;
-    this.worker.postMessage({ angle: this.angle, width, height, ratio: devicePixelRatio });
+    this.worker.postMessage({ angle: this.angle, zoom: this.zoom, width, height, ratio: devicePixelRatio });
   }
 }
 
