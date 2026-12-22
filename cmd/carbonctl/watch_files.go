@@ -20,6 +20,7 @@ const (
 	fileModel
 	fileLayer
 	jobModel
+	filterPage
 )
 const (
 	upKey byte = 128 + iota
@@ -31,6 +32,8 @@ const (
 type browser struct {
 	page     page
 	files    []api.File
+	allFiles []api.File
+	query    string
 	cursor   int
 	notice   string
 	rotation angle
@@ -48,15 +51,65 @@ func (b *browser) listed(files []api.File) {
 	slices.SortStableFunc(b.files, func(a, c api.File) int {
 		return cmp.Or(c.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.Name, c.Name))
 	})
-	b.cursor = 0
+	b.allFiles = b.files
+	b.filter()
 	b.notice = "No files"
 	if files == nil {
 		b.notice = "Could not list files · b retry"
 	}
 }
 
+const maximumQueryBytes = 128
+
+func (b *browser) filter() {
+	b.cursor = 0
+	b.files = b.allFiles
+	if b.query == "" {
+		return
+	}
+	b.files = nil
+	needle := strings.ToLower(b.query)
+	for _, file := range b.allFiles {
+		if strings.Contains(strings.ToLower(file.Name), needle) {
+			b.files = append(b.files, file)
+		}
+	}
+}
+func (p *preview) browse(key byte) {
+	switch key {
+	case upKey:
+		p.cursor = max(0, p.cursor-1)
+	case downKey:
+		p.cursor = max(0, min(len(p.files)-1, p.cursor+1))
+	case '\r', '\n':
+		if len(p.files) > 0 {
+			p.page = fileModel
+			p.rotation = initialAngle
+			p.Layer = 0
+		}
+	case 27:
+		p.page = filesPage
+		p.query = ""
+		p.filter()
+	case 8, 127:
+		if len(p.query) > 0 {
+			p.query = p.query[:len(p.query)-1]
+			p.filter()
+		}
+	default:
+		if key >= ' ' && key <= '~' && len(p.query) < maximumQueryBytes {
+			p.query += string(key)
+			p.filter()
+		}
+	}
+}
+
 // navigate reports whether to request a fresh directory listing.
 func (p *preview) navigate(key byte) bool {
+	if p.page == filterPage {
+		p.browse(key)
+		return false
+	}
 	switch key {
 	case 'f':
 		p.selection = selection{}
@@ -65,12 +118,17 @@ func (p *preview) navigate(key byte) bool {
 		p.page = filesPage
 		p.notice = "Loading files…"
 		p.files = nil
+		p.allFiles = nil
+		p.query = ""
 		p.cursor = 0
 		return true
 	case 8, 127:
 		switch p.page {
 		case fileLayer, fileModel:
 			p.page = filesPage
+			if p.query != "" {
+				p.page = filterPage
+			}
 		default:
 			p.page = jobsPage
 		}
@@ -79,16 +137,14 @@ func (p *preview) navigate(key byte) bool {
 		switch p.page {
 		case filesPage:
 			switch key {
-			case upKey, 'k':
-				p.cursor = max(0, p.cursor-1)
-			case downKey, 'j':
-				p.cursor = max(0, min(len(p.files)-1, p.cursor+1))
-			case '\r', '\n':
-				if len(p.files) > 0 {
-					p.page = fileModel
-					p.rotation = initialAngle
-					p.Layer = 0
-				}
+			case '/':
+				p.page = filterPage
+			case 'k':
+				p.browse(upKey)
+			case 'j':
+				p.browse(downKey)
+			case upKey, downKey, '\r', '\n':
+				p.browse(key)
 			}
 		case jobModel, fileModel:
 			p.turn(key)
@@ -127,10 +183,24 @@ func (p *preview) turn(key byte) {
 	}
 }
 func (b browser) directory(width, height int) []watchLine {
-	if len(b.files) == 0 {
+	if len(b.files) == 0 && b.page != filterPage {
 		return []watchLine{{b.notice, styleBold}}
 	}
 	lines := []watchLine{{pair(fmt.Sprintf("Printer files · %d of %d", b.cursor+1, len(b.files)), "Newest first", width), styleBold}, {pair("  Name", "Size   Layers   Date      ", width), styleDim}}
+	if b.page == filterPage {
+		prompt := b.query
+		if len(prompt) > width/2 {
+			prompt = "…" + prompt[len(prompt)-width/2:]
+		}
+		lines[0].Text = pair("Filter /"+prompt+"_", fmt.Sprintf("%d of %d files", len(b.files), len(b.allFiles)), width)
+		if len(b.files) == 0 {
+			message := "No matches"
+			if len(b.allFiles) == 0 {
+				message = b.notice
+			}
+			return append(lines, watchLine{message, stylePlain})
+		}
+	}
 	rows := max(1, height-len(lines)-1)
 	first := max(0, min(b.cursor-rows/2, len(b.files)-rows))
 	for i := first; i < min(first+rows, len(b.files)); i++ {

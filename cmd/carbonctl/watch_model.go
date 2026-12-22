@@ -4,6 +4,7 @@ import (
 	"math"
 	"strings"
 
+	"git.kuhree.com/kuhree.com/carbonctl/api"
 	"git.kuhree.com/kuhree.com/carbonctl/toolpath"
 )
 
@@ -16,11 +17,12 @@ var initialAngle = angle{2 * turnRadians, 2 * turnRadians}
 type projection struct {
 	width, height int
 	depth         []float64
+	project       func(toolpath.Point, float64) (float64, float64, float64)
 }
 
 // Keep only the nearest extrusion at each braille dot. Depth is in dot units.
-func projectModel(part toolpath.Layers, rotation angle, width, height int) projection {
-	p := projection{width, height, make([]float64, width*height)}
+func newProjection(part toolpath.Layers, rotation angle, width, height int) projection {
+	p := projection{width: width, height: height, depth: make([]float64, width*height)}
 	for i := range p.depth {
 		p.depth[i] = math.Inf(-1)
 	}
@@ -30,19 +32,25 @@ func projectModel(part toolpath.Layers, rotation angle, width, height int) proje
 	across := math.Abs(c)*w + math.Abs(s)*d
 	down := (math.Abs(s)*w+math.Abs(c)*d)*math.Abs(up) + h*math.Abs(front)
 	scale := min(float64(width-3)/max(across, 1), float64(height-3)/max(down, 1))
-	project := func(point toolpath.Point, z float64) (float64, float64, float64) {
+	p.project = func(point toolpath.Point, z float64) (float64, float64, float64) {
 		x, y := point.X-part.Low.X-w/2, point.Y-part.Low.Y-d/2
 		towards := s*x - c*y
-		return float64(width-1)/2 + scale*(c*x+s*y), float64(height-1)/2 + scale*(up*towards-front*z), scale * (front*towards + up*z)
+		return float64(width-1)/2 + scale*(c*x+s*y), float64(height-1)/2 + scale*(up*towards-front*(z-h/2)), scale * (front*towards + up*(z-h/2))
 	}
-	for layer, path := range part.Paths {
+	return p
+}
+
+func (p projection) draw(part toolpath.Layers, first, end int) {
+	width, height := p.width, p.height
+	for layer := first; layer < end; layer++ {
+		path := part.Paths[layer]
 		if len(path) == 0 {
 			continue
 		}
-		z := part.Elevations[layer] - h/2
+		z := part.Elevations[layer]
 		for _, seg := range path {
-			x, y, a := project(seg.From, z)
-			u, v, b := project(seg.To, z)
+			x, y, a := p.project(seg.From, z)
+			u, v, b := p.project(seg.To, z)
 			steps := max(1, int(math.Ceil(max(math.Abs(x-u), math.Abs(y-v)))))
 			for i := 0; i <= steps; i++ {
 				t := float64(i) / float64(steps)
@@ -55,7 +63,36 @@ func projectModel(part toolpath.Layers, rotation angle, width, height int) proje
 			}
 		}
 	}
+}
+
+func projectModel(part toolpath.Layers, rotation angle, width, height int) projection {
+	p := newProjection(part, rotation, width, height)
+	p.draw(part, 0, len(part.Paths))
 	return p
+}
+
+// Keep the whole part for the outline; add only newly finished layers to the solid.
+type modelCache struct {
+	source       *[]toolpath.Segment
+	rotation     angle
+	whole, solid projection
+	finished     int
+}
+
+func (cache *modelCache) update(part toolpath.Layers, rotation angle, width, height, finished int) {
+	if cache.source != &part.Paths[0] || rotation != cache.rotation || cache.whole.width != width || cache.whole.height != height {
+		*cache = modelCache{source: &part.Paths[0], rotation: rotation, whole: projectModel(part, rotation, width, height)}
+	}
+	if finished == len(part.Paths) {
+		cache.solid = cache.whole
+	} else {
+		if cache.solid.depth == nil || finished < cache.finished {
+			cache.solid = newProjection(part, rotation, width, height)
+			cache.finished = 0
+		}
+		cache.solid.draw(part, cache.finished, finished)
+	}
+	cache.finished = finished
 }
 
 // Trace exposed edges, then shade the depth gradient with ordered dot patterns.
@@ -88,21 +125,40 @@ func (p projection) dot(x, y int) bool {
 		return false
 	}
 }
-func modelLines(part toolpath.Layers, rotation angle, width, height int) []watchLine {
-	p := projectModel(part, rotation, width*dotsAcross, height*dotsDown)
+func (cache *modelCache) lines(head *api.Position) []watchLine {
+	p := cache.solid
+	width, height := p.width/dotsAcross, p.height/dotsDown
+	hx, hy := -1, -1
+	if head != nil {
+		x, y, _ := p.project(toolpath.Point{X: head.X, Y: head.Y}, head.Z)
+		if x >= -.5 && y >= -.5 {
+			hx, hy = int(x+.5)/dotsAcross, int(y+.5)/dotsDown
+		}
+	}
 	rows := make([]watchLine, height)
 	for y := range height {
 		var line strings.Builder
 		for x := range width {
+			if x == hx && y == hy {
+				line.WriteRune('◆')
+				continue
+			}
 			var bits rune
+			ghost := false
 			for dy := range dotsDown {
 				for dx := range dotsAcross {
-					if p.dot(x*dotsAcross+dx, y*dotsDown+dy) {
+					u, v := x*dotsAcross+dx, y*dotsDown+dy
+					if math.IsInf(p.depth[v*p.width+u], -1) && cache.whole.dot(u, v) {
+						ghost = true
+					}
+					if p.dot(u, v) {
 						bits |= dotBits[dy][dx]
 					}
 				}
 			}
-			if bits == 0 {
+			if bits == 0 && ghost {
+				line.WriteRune('·')
+			} else if bits == 0 {
 				line.WriteByte(' ')
 			} else {
 				line.WriteRune(brailleBase + bits)

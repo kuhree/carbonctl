@@ -277,35 +277,85 @@ func previewLines(view watchView, width, height int) []watchLine {
 	} else if view.Layer != 0 || view.Offset > 0 {
 		label = "Inspect"
 	} else if job.Active() && job.CurrentLayer == layer && view.Status != nil && view.Status.Job != nil && view.Status.Job.TaskID == job.TaskID && connectionText(view) == "live" {
-		label = "Plan · ◆ nozzle"
 		head = &view.Status.Position
 	}
 	size := fmt.Sprintf("%.1f × %.1f mm", view.Layers.High.X-view.Layers.Low.X, view.Layers.High.Y-view.Layers.Low.Y)
+	var drawing []watchLine
+	if rows := height - len(lines) - 1; rows >= minimumDrawingRows {
+		drawing = drawLayer(view.Layers, layer, width, rows, head)
+	}
+	if head != nil {
+		label += nozzleLabel(drawing)
+	}
 	caption := fmt.Sprintf("%s · layer %d/%d", label, layer, total)
 	if width >= compactColumns {
 		caption = pair(caption, size, width)
 	}
 	lines = append(lines, watchLine{caption, stylePlain})
-	if height-len(lines) >= minimumDrawingRows {
-		lines = append(lines, drawLayer(view.Layers, layer, width, height-len(lines), head)...)
-	}
+	lines = append(lines, drawing...)
 	return lines
 }
 
+func nozzleLabel(drawing []watchLine) string {
+	if len(drawing) == 0 {
+		return ""
+	}
+	for _, line := range drawing {
+		if strings.ContainsRune(line.Text, '◆') {
+			return " · ◆ nozzle"
+		}
+	}
+	return " · nozzle out of view"
+}
+
 func watchLines(view watchView, width, height int) []watchLine {
+	return renderView(view, width, height, &modelCache{})
+}
+func renderView(view watchView, width, height int, cache *modelCache) []watchLine {
 	switch view.page {
+	case filterPage:
+		return pageLines(view.directory(width, height), "Esc clear & exit   Backspace erase   ↑/↓ move   Enter open 3D", width, height)
 	case filesPage:
-		return pageLines(view.directory(width, height), "↑/↓ move   Enter open 3D   Backspace back   f follow   q quit", width, height)
+		return pageLines(view.directory(width, height), "/ filter   ↑/↓ move   Enter open 3D   Backspace back   f follow   q quit", width, height)
 	case fileModel, jobModel:
-		lines := []watchLine{{"3D · " + safeText(view.job().Filename), styleBold}}
+		job := view.job()
+		live := view.page == jobModel && job.Active()
+		lines := []watchLine{}
+		if live {
+			lines = summary(view, width)
+		}
+		title := "3D · " + safeText(job.Filename)
+		if view.page == jobModel && !live {
+			title += " · " + safeText(string(job.Outcome))
+		}
+		lines = append(lines, watchLine{title, styleBold})
 		p := view.Layers
 		if len(p.Paths) == 0 {
 			lines = append(lines, watchLine{view.Message, styleDim})
 		} else {
 			size := fmt.Sprintf("%.1f × %.1f × %.1f mm · %d layers", p.High.X-p.Low.X, p.High.Y-p.Low.Y, p.HeightMillimetres, len(p.Paths))
-			lines = append(lines, watchLine{size, stylePlain}, watchLine{view.estimate, stylePlain})
-			if height > 4 {
-				lines = append(lines, modelLines(p, view.rotation, width, height-4)...)
+			finished := len(p.Paths)
+			var head *api.Position
+			if view.page == jobModel && job.Outcome != printer.OutcomeComplete {
+				finished = min(finished, max(0, job.CurrentLayer-1))
+				caption := fmt.Sprintf("%d layers done · dotted plan", finished)
+				if finished == 1 {
+					caption = "1 layer done · dotted plan"
+				}
+				if live && connectionText(view) == "live" && view.Status.Job != nil && view.Status.Job.TaskID == job.TaskID && job.CurrentLayer > 0 {
+					head = &view.Status.Position
+				}
+				lines = append(lines, watchLine{caption, stylePlain})
+			} else {
+				lines = append(lines, watchLine{size, stylePlain}, watchLine{view.estimate, stylePlain})
+			}
+			if rows := height - len(lines) - 1; rows >= minimumDrawingRows {
+				cache.update(p, view.rotation, width*dotsAcross, rows*dotsDown, finished)
+				drawing := cache.lines(head)
+				if head != nil {
+					lines[len(lines)-1].Text += nozzleLabel(drawing)
+				}
+				lines = append(lines, drawing...)
 			}
 		}
 		return pageLines(lines, "←/→ turn   ↑/↓ tilt   m layers   Backspace back   f follow   q quit", width, height)
@@ -371,6 +421,7 @@ func renderChanges(previous, current []watchLine, color bool) string {
 		}
 		text := line.Text
 		if line.Style == stylePath {
+			text = strings.ReplaceAll(text, "·", "\x1b[2m·\x1b[22m")
 			text = strings.ReplaceAll(text, "◆", "\x1b[7m◆\x1b[27m")
 		}
 		screen.WriteString(text + escapeReset + "\x1b[K")
@@ -392,6 +443,9 @@ func plainLine(view watchView) string {
 	line := string(status.Phase)
 	if !status.IsConnected {
 		line = "printer not connected, last seen " + line
+	}
+	if status.Phase.Underway() && !jobUnderway(status) {
+		return line
 	}
 	if job := status.Job; job != nil && job.Outcome != printer.OutcomeNone {
 		line += ": " + job.Filename + ", " + string(job.Outcome)
