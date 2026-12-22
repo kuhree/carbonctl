@@ -135,6 +135,7 @@ class Reader {
     this.featuresSeen = new Set();
     this.toolsSeen = new Set();
     this.lastBead = -1;
+    this.speedMaximum = 0;
   }
 
   startLayer(number) {
@@ -205,6 +206,7 @@ class Reader {
     this.last = { x: this.x, y: this.y, z, speed: this.speed, width: this.width, feature: this.feature, directionX, directionY };
     this.featuresSeen.add(this.feature);
     this.toolsSeen.add(this.tool);
+    if (this.layer > 0) this.speedMaximum = Math.max(this.speedMaximum, this.speed);
   }
 
   // see widens the part's bounds and marks the cell of the plate as covered
@@ -486,6 +488,7 @@ export function readGcode(bytes) {
     features: [...reader.featuresSeen].sort((a, b) => a - b).map((index) => features[index]),
     tools: [...reader.toolsSeen].sort((a, b) => a - b),
     colours: reader.colours,
+    speedMaximum: reader.speedMaximum,
     totalSeconds: reader.totalSeconds || times.at(-1),
   };
 }

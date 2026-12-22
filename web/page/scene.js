@@ -2,7 +2,7 @@
 // head and the bed are, which panels of the printer are open to the viewer
 // and what the camera looks at. Pure.
 
-import { cornersOf, framing } from "./camera.js";
+import { cornersOf, framing, pitchMaximum } from "./camera.js";
 import { beadsBefore, layerSpan } from "./follow.js";
 import { isJobUnderway } from "./view.js";
 
@@ -16,10 +16,14 @@ const plateSize = 256;
 const emptyPlateHeight = 60;
 // Layers this far under the top can still be seen between the lines above.
 const insideLayersShown = 12;
+const followDistance = 170;
+const leashMillimetres = 14;
 
 export const views = {
   printer: { yaw: -0.5, pitch: 0.42 },
   part: { yaw: -0.5, pitch: 0.5 },
+  top: { yaw: 0, pitch: pitchMaximum },
+  follow: { yaw: -0.5, pitch: 0.6 },
 };
 
 // stageOf says how much of the job's part to draw:
@@ -116,8 +120,21 @@ export function layerOf(toolpath, move) {
   return low;
 }
 
-// orbitFor frames a view: the whole printer, or the part on its bed.
-export function orbitFor(view, angle, bounds, bed, aspect) {
+// leash moves the followed point only as far as the head pulls it. While the
+// head stays near, the picture stands still.
+export function leash(point, head) {
+  if (!point) return head;
+  const [dx, dy] = [head[0] - point[0], head[1] - point[1]];
+  const distance = Math.hypot(dx, dy);
+  if (distance <= leashMillimetres) return point;
+  const pull = 1 - leashMillimetres / distance;
+  return [point[0] + dx * pull, point[1] + dy * pull];
+}
+
+// orbitFor frames a view: the whole printer, the part on its bed, or the
+// followed point under the nozzle.
+export function orbitFor(view, angle, { bounds, bed, followed }, aspect) {
+  if (view === "follow") return { ...angle, distance: followDistance / Math.min(1, aspect), target: [...followed, 0] };
   if (view === "printer") return framing(printerBoxes.flatMap(cornersOf), angle, aspect);
   const { lowest, highest } = bounds ?? { lowest: [0, 0, 0], highest: [plateSize, plateSize, emptyPlateHeight] };
   return framing(cornersOf({ lowest: [lowest[0], lowest[1], -bed], highest: [highest[0], highest[1], highest[2] - bed] }), angle, aspect, 1.15);

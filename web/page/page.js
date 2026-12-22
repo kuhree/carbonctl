@@ -1,4 +1,5 @@
 import { listedOperations, pathOf, requestOf, settingNames } from "./operations.js";
+import { PreviewControls } from "./preview-controls.js";
 import { Preview } from "./preview.js";
 import {
   appendRecord,
@@ -386,12 +387,8 @@ function followStream() {
 function startPreview() {
   const gcodePathOf = (job) => (state.listed.has("get_gcode") ? pathOf("get_gcode", { filename: job.filename, at: job.started_at }) : null);
   state.preview = new Preview({ canvas: find("#preview"), note: find("#preview-note") }, gcodePathOf);
-  for (const button of findAll("[data-view]")) {
-    button.addEventListener("click", () => {
-      state.preview.setView(button.dataset.view);
-      for (const other of findAll("[data-view]")) other.setAttribute("aria-pressed", String(other === button));
-    });
-  }
+  const controls = new PreviewControls(find(".preview"), state.preview);
+  state.preview.onShown = (shown) => controls.show(shown);
 }
 
 function bindControls() {

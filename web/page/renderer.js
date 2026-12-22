@@ -7,9 +7,9 @@
 // where it would hide the part) a third. The last step lays them together and
 // draws the outlines, from jumps in depth and in the way surfaces face.
 
+import { paletteSize } from "./colours.js";
 import { beadBytes, beadOffsetMillimetres, beadSizeUnitsPerMillimetre, beadSpeedUnits, beadUnitsPerMillimetre } from "./gcode.js";
 
-export const paletteSize = 16;
 const samplesAcrossMaximum = 2; // each pixel is drawn as a square of this many
 const pixelRatioMaximum = 2.5; // a denser screen shows no more of it
 const pixelsMaximum = 6e6; // of one picture, whatever the screen
