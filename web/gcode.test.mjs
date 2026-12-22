@@ -89,6 +89,7 @@ test("what is buried goes to the inside run and what stays open does not", () =>
 test("times are stretched to the slicer's marks", () => {
   const times = Float64Array.from([10, 20, 30, 40]);
   assert.deepEqual([...stretch(times, [[1, 90], [3, 20]], 100)], [10, 45, 80, 100]);
+  assert.deepEqual([...stretch(times, [[1, 90], [2, 20], [3, 0]], 100)], [10, 80, 90, 100], "what is laid after the last mark has its time");
   assert.deepEqual([...stretch(times, [], 100)], [10, 20, 30, 40]);
   assert.equal(durationOf("1d 2h 3m 4s"), 93784);
 });
