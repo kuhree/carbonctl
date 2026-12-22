@@ -27,7 +27,7 @@ const actionsOfPhase = {
   paused: ["resume", "stop"],
 };
 
-const phasesThatCanStart = ["idle", "complete", "stopped"];
+const phasesThatCanStart = ["idle", "complete", "stopped", "failed"];
 const phasesWithJobUnderway = ["preparing", "printing", "feeding", "pausing", "paused", "resuming", "stopping"];
 
 const outcomes = {

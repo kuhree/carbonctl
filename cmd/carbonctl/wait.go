@@ -39,7 +39,7 @@ func waitStep(event client.StreamEvent, hasSeenStatus, withLayers bool) (waitPro
 			return waitProgress{}, fmt.Errorf("the status did not decode: %w", err)
 		}
 		if status.IsConnected && status.Hung {
-			return waitProgress{line: `{"kind":"hung","reason":"No heater target, movement or print status for a minute. Check the printer screen; do not retry."}`, isDone: true}, nil
+			return waitProgress{line: `{"kind":"hung","reason":"No heater target, movement or print status for a minute. The start stalled; the printer needs a restart."}`, isDone: true}, nil
 		}
 		isUnderway := status.Phase.Underway() || (status.Job != nil && status.Job.Active())
 		progress := waitProgress{isDone: status.IsConnected && !isUnderway}

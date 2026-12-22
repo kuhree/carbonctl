@@ -15,6 +15,10 @@ func CheckMaterials(types []string, slots []sdcp.Slot, materials sdcp.Materials)
 		if len(slots) > 0 {
 			return errors.New("single-colour files use the loaded filament; omit slots")
 		}
+		// After a restart no tray feeds the nozzle (seen 2026-12-22).
+		if materials.ActiveTrayID == sdcp.NoActiveTray {
+			return checkLoaded(types[0], materials)
+		}
 		slots = []sdcp.Slot{{FeederID: materials.ActiveFeederID, TrayID: materials.ActiveTrayID}}
 	} else if len(slots) != len(types) {
 		return errors.New(Unproven)
@@ -25,12 +29,9 @@ func CheckMaterials(types []string, slots []sdcp.Slot, materials sdcp.Materials)
 			return errors.New(Unproven)
 		}
 		seen[slot.ColorIndex] = true
-		want := strings.TrimSpace(types[slot.ColorIndex])
-		if want == "" || want == "?" {
-			return errors.New("unknown material; re-slice")
-		}
-		if strings.HasPrefix(strings.ToUpper(want), "TPU") {
-			return errors.New("TPU cannot use CANVAS and an external spool cannot be verified. Choose a supported material and re-slice.")
+		want, err := wanted(types[slot.ColorIndex])
+		if err != nil {
+			return err
 		}
 		tray, found := loadedTray(materials, slot)
 		if !found || slot.TrayID == sdcp.NoActiveTray {
@@ -39,6 +40,42 @@ func CheckMaterials(types []string, slots []sdcp.Slot, materials sdcp.Materials)
 		if !strings.EqualFold(want, strings.TrimSpace(tray.FilamentType)) {
 			return fmt.Errorf("tray %d has %s; load %s for colour %d", tray.ID, tray.FilamentType, want, slot.ColorIndex)
 		}
+	}
+	return nil
+}
+
+func wanted(material string) (string, error) {
+	want := strings.TrimSpace(material)
+	if want == "" || want == "?" {
+		return "", errors.New("unknown material; re-slice")
+	}
+	if strings.HasPrefix(strings.ToUpper(want), "TPU") {
+		return "", errors.New("TPU cannot use CANVAS and an external spool cannot be verified. Choose a supported material and re-slice.")
+	}
+	return want, nil
+}
+
+// checkLoaded judges a single colour with no active tray: whichever loaded
+// tray the printer takes must hold the wanted material.
+func checkLoaded(material string, materials sdcp.Materials) error {
+	want, err := wanted(material)
+	if err != nil {
+		return err
+	}
+	loaded := 0
+	for _, feeder := range materials.Feeders {
+		for _, tray := range feeder.Trays {
+			if !bool(feeder.Connected) || tray.Status != sdcp.TrayLoaded && tray.Status != sdcp.TrayInUse {
+				continue
+			}
+			if !strings.EqualFold(want, strings.TrimSpace(tray.FilamentType)) {
+				return fmt.Errorf("no tray is active and tray %d has %s; leave only %s loaded", tray.ID, tray.FilamentType, want)
+			}
+			loaded++
+		}
+	}
+	if loaded == 0 {
+		return fmt.Errorf("no tray is loaded; load %s on the printer", want)
 	}
 	return nil
 }

@@ -197,6 +197,17 @@ func TestAStartThatNeverLoadsHasNoJob(t *testing.T) {
 	}
 }
 
+func TestAFailedPrintWithNoErrorNumberMayBeFollowedByAStart(t *testing.T) {
+	state := State{Connected: true, ObservedAt: epoch, Phase: PhaseFailed}
+	if err := Permit(state, epoch, sdcp.CommandStartPrint); err != nil {
+		t.Fatal(err)
+	}
+	state.Status.Print.ErrorNumber = 11
+	if Permit(state, epoch, sdcp.CommandStartPrint) == nil {
+		t.Fatal("started over an error")
+	}
+}
+
 func TestTheRefusedFirstStartIsAcceptedTheSecondTime(t *testing.T) {
 	model := simulation.New(map[string]int{"part.gcode": 3})
 	model.Inject(simulation.FaultRefuseNextStart)

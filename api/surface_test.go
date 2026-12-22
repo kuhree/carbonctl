@@ -39,7 +39,7 @@ func startHosted(t *testing.T, model *simulation.Printer, confirmation time.Dura
 	fixture := &fixture{t: t, now: epoch}
 	now := func() time.Time { return fixture.now }
 	printerService, err := service.New(context.Background(), service.Config{
-		Store: store.NewMemory(), Now: now, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), StartConfirmationTimeout: confirmation,
+		Store: store.NewMemory(), Now: now, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), StartConfirmationTimeout: confirmation, StartResendDelay: time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestAStartThatDoesNotStartSaysWhy(t *testing.T) {
 		detail string
 	}{
 		{"the file is not on the printer", 0, `{"filename":"missing.gcode"}`, http.StatusConflict, "file not found on printer"},
-		{"the printer accepts and loads nothing", simulation.FaultHangAfterStart, `{"filename":"part.gcode"}`, http.StatusGatewayTimeout, "showed no job in time"},
+		{"the printer accepts and loads nothing", simulation.FaultHangAfterStart, `{"filename":"part.gcode"}`, http.StatusGatewayTimeout, "needs a restart"},
 		{"no file is named", 0, `{}`, http.StatusUnprocessableEntity, ""},
 	}
 	for _, test := range cases {
@@ -139,10 +139,6 @@ func TestAFileIsUploadedListedRenamedStartedAndDeleted(t *testing.T) {
 	if answer := fixture.call(http.MethodGet, "/files/details?path=/local/bracket.gcode", "", &details); answer.Code != http.StatusOK || details.Details["FileInfo"] == nil {
 		t.Fatalf("the details answered %d %s", answer.Code, answer.Body)
 	}
-	if answer := fixture.call(http.MethodPost, "/print/start", `{"filename":"bracket.gcode"}`, nil); answer.Code != http.StatusConflict {
-		t.Fatal("started without a kept copy")
-	}
-	fixture.upload("bracket.gcode", content)
 	if answer := fixture.call(http.MethodPost, "/print/start", `{"filename":"bracket.gcode"}`, nil); answer.Code != http.StatusOK {
 		t.Fatalf("the start answered %d %s", answer.Code, answer.Body)
 	}

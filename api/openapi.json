@@ -34,6 +34,10 @@
           "is_accepted": {
             "type": "boolean"
           },
+          "is_pending": {
+            "description": "Accepted and not yet acted on: a stop during preparation waits for leveling to end.",
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -2316,7 +2320,7 @@
     },
     "/print/start": {
       "post": {
-        "description": "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. One start only. Answers working with evidence, refused with a reason, or hung after 60 seconds without work. Do not retry a hang.",
+        "description": "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. A file with no kept copy is first read from the printer. A file-not-found refusal is sent again, three times at most. Answers working with evidence, refused with a reason, or hung after 60 seconds without work: a stalled printer needs a restart.",
         "operationId": "start",
         "requestBody": {
           "content": {

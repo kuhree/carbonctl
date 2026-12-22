@@ -36,6 +36,8 @@ const (
 	// FaultUnloadError shows error 11 after a CANVAS unload (December 14).
 	FaultUnloadError
 	FaultEmptyFeeder
+	// FaultRefuseEveryStart answers every start with "file not found".
+	FaultRefuseEveryStart
 )
 
 var preparation = []sdcp.PrintStatus{
@@ -120,6 +122,9 @@ func (printer *Printer) start(filename string) sdcp.Acknowledgement {
 	}
 	stored, found := printer.files[filename]
 	if !found {
+		return 2
+	}
+	if printer.faults[FaultRefuseEveryStart] {
 		return 2
 	}
 	if printer.faults[FaultRefuseNextStart] {

@@ -159,6 +159,7 @@ func printerOf(attributes sdcp.Attributes) Printer {
 type CommandResult struct {
 	Before          printer.Phase `json:"before,omitempty"`
 	Phase           printer.Phase `json:"phase,omitempty" doc:"Confirmed transition, not necessarily finished."`
+	IsPending       bool          `json:"is_pending,omitempty" doc:"Accepted and not yet acted on: a stop during preparation waits for leveling to end."`
 	Command         int           `json:"command" doc:"The SDCP command number."`
 	Name            string        `json:"name"`
 	Acknowledgement int           `json:"acknowledgement" doc:"The printer's verdict; 0 is success."`

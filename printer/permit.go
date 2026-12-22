@@ -26,7 +26,8 @@ var jobUnderway = []Phase{PhasePreparing, PhasePrinting, PhaseFeeding, PhasePaus
 // Starting over an active job can wreck it. Resume only a paused job.
 // Pause and stop must reach the machine even on stale or wedged status.
 var allowed = map[sdcp.Command][]Phase{
-	sdcp.CommandStartPrint:  {PhaseIdle, PhaseStopped, PhaseComplete},
+	// A failed print may stay on the status; with no error number it is over.
+	sdcp.CommandStartPrint:  {PhaseIdle, PhaseStopped, PhaseComplete, PhaseFailed},
 	sdcp.CommandResumePrint: {PhasePaused},
 }
 
@@ -62,10 +63,10 @@ func Permit(state State, now time.Time, command sdcp.Command) error {
 		return Refusal{command, fmt.Sprintf("the last status is %s old; wait for a fresh status", age.Round(time.Second))}
 	}
 	if state.Status.Print.ErrorNumber != 0 && PrintCommand(command) {
-		return Refusal{command, fmt.Sprintf("printer error %d; check the screen", state.Status.Print.ErrorNumber)}
+		return Refusal{command, fmt.Sprintf("printer error %d; clear it on the printer", state.Status.Print.ErrorNumber)}
 	}
 	if state.PreparationStalled() && PrintCommand(command) {
-		return Refusal{command, "start hung with no heat requested, movement or print status for a minute. Check the screen and do not retry"}
+		return Refusal{command, "the last start stalled with no heat, movement or print status for a minute; the printer needs a restart"}
 	}
 	if PrintCommand(command) && !slices.Contains(allowed[command], state.Phase) {
 		next := "wait for idle and check the bed"

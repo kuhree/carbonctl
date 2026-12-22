@@ -30,14 +30,14 @@ func (api *API) preflight(ctx context.Context, name string, start *sdcp.StartPri
 	if api.config.GCode == nil {
 		return errors.New("no kept G-code library; restore the library before starting")
 	}
-	kept, err := api.config.GCode.KeptCopy(start.Path, time.Time{})
+	if listed.Bytes <= 0 {
+		return errors.New("the printer lists the file as empty; wait for its upload to finish")
+	}
+	kept, err := api.keptOrRead(ctx, name, start.Path, listed)
 	if err != nil {
-		return errors.New("no kept G-code for this name; upload the slice and wait for it to finish")
+		return err
 	}
 	defer kept.Close()
-	if listed.Bytes <= 0 || listed.Bytes != kept.Copy.Bytes {
-		return fmt.Errorf("incomplete upload or different file: printer %d bytes, kept %d; wait for upload to finish", listed.Bytes, kept.Copy.Bytes)
-	}
 	types, err := checkCopy(kept, listed)
 	var unload gcode.FinalUnload
 	if !errors.As(err, &unload) {
@@ -67,6 +67,23 @@ func (api *API) preflight(ctx context.Context, name string, start *sdcp.StartPri
 	}
 	start.Path = sdcp.LocalPath(name)
 	return api.checkFilament(ctx, types, start.Slots)
+}
+
+// keptOrRead is the kept copy of the listed file, or else one read from the
+// printer, as for a file from USB or the slicer's own upload.
+func (api *API) keptOrRead(ctx context.Context, name, filePath string, listed sdcp.File) (gcode.Content, error) {
+	kept, err := api.config.GCode.KeptCopy(filePath, time.Time{})
+	if err == nil && kept.Copy.Bytes == listed.Bytes {
+		return kept, nil
+	}
+	if err == nil {
+		kept.Close()
+	}
+	kept, err = api.config.GCode.Fresh(ctx, name, gcode.Listed{Bytes: listed.Bytes, CreatedAt: time.Unix(listed.CreatedAt, 0).UTC()})
+	if err != nil {
+		return kept, fmt.Errorf("cannot read the file from the printer (%w); upload it through carbonctl", err)
+	}
+	return kept, nil
 }
 
 func (api *API) checkFilament(ctx context.Context, types []string, slots []sdcp.Slot) error {

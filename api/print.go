@@ -52,7 +52,7 @@ func (api *API) registerPrint() {
 	huma.Register(api.huma, huma.Operation{
 		OperationID: "start", Method: http.MethodPost, Path: "/print/start", Tags: []string{"print"},
 		Summary:     "Start a print of a file on the printer",
-		Description: "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. One start only. Answers working with evidence, refused with a reason, or hung after 60 seconds without work. Do not retry a hang.",
+		Description: "Checks idle status, kept toolpath, file size and available MD5, and loaded material. As a precaution since December 14, a final M749 runs from a verified -no-unload.gcode copy. A file with no kept copy is first read from the printer. A file-not-found refusal is sent again, three times at most. Answers working with evidence, refused with a reason, or hung after 60 seconds without work: a stalled printer needs a restart.",
 	}, func(ctx context.Context, input *startInput) (*startOutput, error) {
 		generation := api.interrupts.Load()
 		if !api.files.TryLock() {
@@ -75,7 +75,7 @@ func (api *API) registerPrint() {
 		}
 		started, err := api.config.Source.StartPrint(ctx, parameters)
 		if err != nil {
-			return nil, problem(err, "hung: no start reply; check the printer screen, do not retry")
+			return nil, problem(err, "no reply to the start, so it may or may not have begun; read the status before starting again")
 		}
 		output := &startOutput{}
 		output.Body.Outcome = "working"
@@ -135,10 +135,16 @@ func (api *API) control(ctx context.Context, command sdcp.Command) (*commandOutp
 		return nil, err
 	}
 	if response.Acknowledgement != sdcp.Accepted {
-		return nil, huma.Error409Conflict(fmt.Sprintf("the printer refused %s while %s: %s. Check the screen before acting.", command.Name(), before, sdcp.Refusal(command, response.Acknowledgement)))
+		return nil, huma.Error409Conflict(fmt.Sprintf("the printer refused %s while %s: %s. Read the status before acting.", command.Name(), before, sdcp.Refusal(command, response.Acknowledgement)))
 	}
 	result := resultOf(response)
 	result.Before = before
+	// The printer acts on a stop only when leveling ends, 7 min 40 s on
+	// 2026-12-22, so there is no change to wait for.
+	if command == sdcp.CommandStopPrint && before == printer.PhasePreparing {
+		result.Phase, result.IsPending = before, true
+		return &commandOutput{Body: result}, nil
+	}
 	timeout := time.NewTimer(api.confirmationTimeout)
 	defer timeout.Stop()
 	for {

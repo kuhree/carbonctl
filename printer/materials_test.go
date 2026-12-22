@@ -22,8 +22,26 @@ func TestActiveAndMappedFilament(t *testing.T) {
 			t.Errorf("%v %v: %v", tc.types, tc.mapping, err)
 		}
 	}
-	m.ActiveTrayID = sdcp.NoActiveTray
-	if CheckMaterials(pla, nil, m) == nil {
-		t.Error("no active tray")
+}
+
+func TestNoActiveTrayUsesWhatIsLoaded(t *testing.T) {
+	tray := func(id int, status sdcp.TrayStatus, material string) sdcp.Tray {
+		return sdcp.Tray{ID: id, Status: status, FilamentType: material}
+	}
+	for _, tc := range []struct {
+		name  string
+		trays []sdcp.Tray
+		ok    bool
+	}{
+		{"one loaded, as after the restart of 2026-12-22", []sdcp.Tray{tray(0, 0, "PLA"), tray(1, sdcp.TrayLoaded, "PLA")}, true},
+		{"several, all wanted", []sdcp.Tray{tray(0, sdcp.TrayLoaded, "PLA"), tray(1, sdcp.TrayLoaded, "PLA")}, true},
+		{"several, mixed", []sdcp.Tray{tray(0, sdcp.TrayLoaded, "PLA"), tray(1, sdcp.TrayLoaded, "PETG")}, false},
+		{"one of another material", []sdcp.Tray{tray(1, sdcp.TrayLoaded, "PETG")}, false},
+		{"none", []sdcp.Tray{tray(0, 0, "PLA")}, false},
+	} {
+		m := sdcp.Materials{ActiveTrayID: sdcp.NoActiveTray, Feeders: []sdcp.Feeder{{Connected: true, Trays: tc.trays}}}
+		if err := CheckMaterials([]string{"PLA"}, nil, m); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.name, err)
+		}
 	}
 }

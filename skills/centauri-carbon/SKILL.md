@@ -24,7 +24,7 @@ Act on this printer through carbonctl only; load that skill to reach it.
 | pausing, resuming, stopping | a command was accepted and is not finished | wait, then read again |
 | paused | the job is held | resume, or stop with the owner's word |
 | complete, stopped | the job ended; the printer keeps its last numbers | a print can be started |
-| failed | the printer reports a failure | check the screen and clear the error |
+| failed | the printer reports a failure | clear the error when `error_number` is not 0; otherwise a print can be started |
 | busy | the printer is working outside a print: calibration, a file transfer, a test | wait |
 | unknown | carbonctl has not heard from the printer, or does not know the code | send nothing; report the codes |
 

@@ -27,7 +27,7 @@ func TestRefusalNeverSendsStart(t *testing.T) {
 		{"tray empty", safeSlice, "", "", simulation.FaultEmptyFeeder, "load PLA"},
 		{"wrong material", strings.Replace(safeSlice, "PLA", "PETG", 1), "", "", 0, "load PETG"},
 		{"unmapped tools", strings.Replace(safeSlice, "PLA", "PLA;PLA", 1) + "T0\nT1\n", "", "", 0, "unproven"},
-		{"incomplete upload", safeSlice, safeSlice[:10], "", 0, "bytes"},
+		{"incomplete upload", safeSlice, safeSlice[:10], "", 0, "no extrusion"},
 		{"same size", safeSlice, strings.Replace(safeSlice, "X1", "X2", 1), "", 0, "MD5"},
 		{"extrusion", boundary + "G1 Y256.8 E1", "", "", 0, "outside bed"},
 		{"cutter", boundary + "G1 X245 Y0\nG1 X255 Y21", "", "", 0, "cutter"},
@@ -59,18 +59,34 @@ func TestRefusalNeverSendsStart(t *testing.T) {
 	}
 }
 
-func TestOnlyOneRequestEvenOnRefusalOrHang(t *testing.T) {
-	for _, fault := range []simulation.Fault{simulation.FaultRefuseNextStart, simulation.FaultHangAfterStart} {
+func TestStartSends(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		fault simulation.Fault
+		sends int
+		code  int
+		says  string
+	}{
+		{"refused once is sent again", simulation.FaultRefuseNextStart, 2, http.StatusOK, ""},
+		{"refused every time stops at three", simulation.FaultRefuseEveryStart, 3, http.StatusConflict, "sent 3 of at most 3"},
+		{"an accepted start is never resent", simulation.FaultHangAfterStart, 1, http.StatusGatewayTimeout, "needs a restart"},
+	} {
 		model := simulation.New(nil)
-		model.Inject(fault)
+		model.Inject(tc.fault)
 		f := startKeepingWithTimeout(t, model, 20*time.Millisecond)
 		f.upload("part.gcode", []byte(safeSlice))
 		var got problemBody
-		f.call(http.MethodPost, "/print/start", `{"filename":"part.gcode"}`, &got)
-		if fault == simulation.FaultHangAfterStart {
-			if !strings.Contains(got.Detail, "hung:") {
-				t.Fatal(got)
+		answer := f.call(http.MethodPost, "/print/start", `{"filename":"part.gcode"}`, &got)
+		count := 0
+		for _, command := range f.link.Sent {
+			if command == sdcp.CommandStartPrint {
+				count++
 			}
+		}
+		if answer.Code != tc.code || count != tc.sends || !strings.Contains(got.Detail, tc.says) {
+			t.Fatalf("%s: %s after %d sends", tc.name, answer.Body, count)
+		}
+		if tc.fault == simulation.FaultHangAfterStart {
 			f.now = f.now.Add(printer.StartConfirmationTimeout)
 			f.tick()
 			var status Status
@@ -79,21 +95,37 @@ func TestOnlyOneRequestEvenOnRefusalOrHang(t *testing.T) {
 				t.Fatal(status)
 			}
 			f.call(http.MethodPost, "/print/start", `{"filename":"part.gcode"}`, &got)
-			if !strings.Contains(got.Detail, "hung") {
+			if !strings.Contains(got.Detail, "needs a restart") {
 				t.Fatal(got)
 			}
-		} else if !strings.Contains(got.Detail, "confirmed idle") {
-			t.Fatal(got)
 		}
-		count := 0
-		for _, command := range f.link.Sent {
-			if command == sdcp.CommandStartPrint {
-				count++
-			}
-		}
-		if count != 1 {
-			t.Fatal(f.link.Sent)
-		}
+	}
+}
+
+func TestAFileNotUploadedHereIsReadAndStarted(t *testing.T) {
+	model := simulation.New(nil)
+	f := startKeeping(t, model)
+	model.AddFile("usb.gcode", []byte(safeSlice), f.now)
+	if answer := f.call(http.MethodPost, "/print/start", `{"filename":"usb.gcode"}`, nil); answer.Code != http.StatusOK {
+		t.Fatal(answer.Body)
+	}
+	kept, err := f.api.config.GCode.KeptCopy("/local/usb.gcode", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept.Close()
+}
+
+func TestAStopWhilePreparingIsPendingAtOnce(t *testing.T) {
+	model := simulation.New(nil)
+	f := startKeeping(t, model)
+	f.upload("part.gcode", []byte(safeSlice))
+	f.call(http.MethodPost, "/print/start", `{"filename":"part.gcode"}`, nil)
+	model.Inject(simulation.FaultStuckControl)
+	var got CommandResult
+	answer := f.call(http.MethodPost, "/print/stop", "{}", &got)
+	if answer.Code != http.StatusOK || !got.IsPending || !got.IsAccepted || got.Phase != printer.PhasePreparing {
+		t.Fatal(answer.Body)
 	}
 }
 
