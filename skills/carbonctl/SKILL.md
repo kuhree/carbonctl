@@ -28,7 +28,8 @@ List the operations from the live server and call only what it lists.
 3. `list_jobs` is every print carbonctl watched and how each ended; the one underway is listed as it stands now.
 4. `get_snapshot` is one picture from the camera: an image over MCP, `--output chamber.jpg` on the command line. Look before you judge a print.
 5. `list_files` is what the printer can print; `get_history` is the printer's own record of past prints, newest first; `get_materials` is the filament in the feeder's trays: a tray's `state` is `loaded` (it holds filament), `in-use` (its filament is in the nozzle) or `not-loaded`. A tray keeps the name of its last filament when it holds none, so read the state, not the name.
-6. To watch a print, run `carbonctl wait` in the background instead of polling `get_status`. It prints one JSON line for each change and exits when the job ends; with no job underway it says so and exits at once. `--layers` adds a line for each layer: use it when something is due at a layer.
+6. `get_gcode` is a file's text (`carbonctl get-gcode --path part.gcode`, or `GET /files/gcode?path=/local/part.gcode`); `--at` with a job's `started_at` gives the file as it stood then. It is not an MCP tool: the text can be tens of megabytes. A file the server has not kept is read slowly from the printer, which can take minutes.
+7. To watch a print, run `carbonctl wait` in the background instead of polling `get_status`. It prints one JSON line for each change and exits when the job ends; with no job underway it says so and exits at once. `--layers` adds a line for each layer: use it when something is due at a layer.
 
 ## Print
 

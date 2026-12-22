@@ -68,7 +68,9 @@ type Config struct {
 	Connection Connection
 	Camera     Camera
 	Uploader   Uploader
-	Now        func() time.Time
+	// GCode may be nil: the server then keeps none.
+	GCode GCode
+	Now   func() time.Time
 }
 
 type API struct {
@@ -91,6 +93,7 @@ func New(config Config) *API {
 	api.registerStream()
 	api.registerPrint()
 	api.registerFiles()
+	api.registerGCode()
 	api.registerHistory()
 	api.registerMachine()
 	api.registerCamera()

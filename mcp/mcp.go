@@ -18,11 +18,11 @@ import (
 // among those of other servers.
 const ToolPrefix = "carbonctl_"
 
-// Offered says whether an operation is a tool. A stream and an operation
-// that takes a file are not: MCP carries neither, and the command line does
-// both.
+// Offered says whether an operation is a tool. A stream, an operation that
+// takes a file and one that answers with a file are not: MCP carries none of
+// them well, and the command line does all three.
 func Offered(operation client.Operation) bool {
-	return !operation.IsStream && !operation.TakesFile()
+	return !operation.IsStream && !operation.TakesFile() && !operation.AnswersFile
 }
 
 // NewServer makes the MCP server whose tools call the operations through

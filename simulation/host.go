@@ -31,6 +31,7 @@ func NewHost(printer *Printer) *Host {
 	routes := http.NewServeMux()
 	routes.HandleFunc("POST /uploadFile/upload", host.upload)
 	routes.HandleFunc("GET /video", host.video)
+	routes.HandleFunc("GET /local/{name...}", host.download)
 	routes.HandleFunc("/websocket", func(writer http.ResponseWriter, request *http.Request) {
 		connection, err := upgrader.Upgrade(writer, request, nil)
 		if err != nil {
@@ -85,6 +86,19 @@ func (host *Host) upload(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	answer(true, "")
+}
+
+// download is the printer's web server giving a file of its storage.
+func (host *Host) download(writer http.ResponseWriter, request *http.Request) {
+	host.mutex.Lock()
+	content, contentType, found := host.printer.Download(request.PathValue("name"))
+	host.mutex.Unlock()
+	if !found {
+		http.NotFound(writer, request)
+		return
+	}
+	writer.Header().Set("Content-Type", contentType)
+	_, _ = writer.Write(content)
 }
 
 // video is the camera: an MJPEG stream whose boundary parameter carries the

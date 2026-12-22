@@ -25,6 +25,7 @@ carbonctl upload-file --name part.gcode --file part.gcode
 carbonctl start --filename part.gcode     # answers once the job is at work
 carbonctl wait                            # one line for each change, until the job ends
 carbonctl get-snapshot --output chamber.jpg
+carbonctl get-gcode --path part.gcode     # the file's text, on standard output
 carbonctl watch                           # the printer on a full-screen terminal page
 carbonctl send-command --command 258 --parameters '{"Url":"/local"}'
 ```

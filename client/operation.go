@@ -30,6 +30,9 @@ type Operation struct {
 	Body *Body
 	// IsStream says the answer does not end: server-sent events or video.
 	IsStream bool
+	// AnswersFile says the answer is a file other than a picture: it can be
+	// large and is written out as it comes.
+	AnswersFile bool
 }
 
 // Parameter is an argument carried in the path, the query or a header.
@@ -125,11 +128,27 @@ func Operations(openAPI []byte) ([]Operation, error) {
 					}
 				}
 			}
+			operation.AnswersFile = !operation.IsStream && answersFile(described.Responses["200"].Content)
 			operations = append(operations, operation)
 		}
 	}
 	sort.Slice(operations, func(first, second int) bool { return operations[first].ID < operations[second].ID })
 	return operations, nil
+}
+
+// answersFile says an answer's content is bytes that are not a picture.
+func answersFile(content map[string]json.RawMessage) bool {
+	for mediaType, raw := range content {
+		var described struct {
+			Schema struct {
+				Format string `json:"format"`
+			} `json:"schema"`
+		}
+		if json.Unmarshal(raw, &described) == nil && described.Schema.Format == "binary" && !strings.HasPrefix(mediaType, "image/") {
+			return true
+		}
+	}
+	return false
 }
 
 // referenceDepthMaximum bounds how deep schema references may nest, which

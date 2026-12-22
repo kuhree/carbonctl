@@ -139,6 +139,9 @@ func call(ctx context.Context, operation client.Operation, words []string, outpu
 	if operation.IsStream {
 		return follow(ctx, caller, operation, arguments, output)
 	}
+	if operation.AnswersFile {
+		return download(ctx, caller, operation, arguments, outputPath, output)
+	}
 	result, err := caller.Call(ctx, operation, arguments, file)
 	if err != nil {
 		return err
@@ -156,18 +159,50 @@ func serverFromEnvironment() string {
 // follow copies a stream to the output until it ends or the command is
 // interrupted.
 func follow(ctx context.Context, caller client.Client, operation client.Operation, arguments map[string]any, output io.Writer) error {
-	response, err := caller.Open(ctx, operation, arguments, nil)
+	response, err := open(ctx, caller, operation, arguments)
 	if err != nil {
 		return err
 	}
 	defer response.Body.Close()
-	if response.StatusCode >= http.StatusBadRequest {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
-		return errors.New(client.Result{StatusCode: response.StatusCode, MediaType: "application/problem+json", Body: body}.Problem())
-	}
 	if _, err := io.Copy(output, response.Body); err != nil && ctx.Err() == nil {
 		return err
 	}
+	return nil
+}
+
+// open calls an operation whose answer is read as it comes, and turns a
+// failed answer into its reason.
+func open(ctx context.Context, caller client.Client, operation client.Operation, arguments map[string]any) (*http.Response, error) {
+	response, err := caller.Open(ctx, operation, arguments, nil)
+	if err != nil || response.StatusCode < http.StatusBadRequest {
+		return response, err
+	}
+	defer response.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	return nil, errors.New(client.Result{StatusCode: response.StatusCode, MediaType: "application/problem+json", Body: body}.Problem())
+}
+
+// download writes a file the server answers with to the output, or to the
+// file --output names, without holding it in memory.
+func download(ctx context.Context, caller client.Client, operation client.Operation, arguments map[string]any, outputPath string, output io.Writer) (err error) {
+	response, err := open(ctx, caller, operation, arguments)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if outputPath == "" {
+		_, err = io.Copy(output, response.Body)
+		return err
+	}
+	file, err := os.Create(outputPath)
+	if err != nil {
+		return err
+	}
+	written, err := io.Copy(file, response.Body)
+	if err = errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	fmt.Fprintf(output, "wrote %d bytes to %s\n", written, outputPath)
 	return nil
 }
 

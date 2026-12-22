@@ -20,6 +20,7 @@ import (
 	"git.kuhree.com/kuhree.com/carbonctl/api"
 	"git.kuhree.com/kuhree.com/carbonctl/camera"
 	"git.kuhree.com/kuhree.com/carbonctl/client"
+	"git.kuhree.com/kuhree.com/carbonctl/gcode"
 	"git.kuhree.com/kuhree.com/carbonctl/mcp"
 	"git.kuhree.com/kuhree.com/carbonctl/sdcp"
 	"git.kuhree.com/kuhree.com/carbonctl/service"
@@ -38,6 +39,7 @@ const (
 	// and telemetry to flush once it is told to stop.
 	shutdownTimeout = 5 * time.Second
 	eventsFilename  = "events.jsonl"
+	gcodeDirectory  = "gcode"
 )
 
 var errNotLoopback = errors.New("the listen address must be a loopback address: the API has no sign-in of its own")
@@ -58,7 +60,7 @@ func serve(ctx context.Context, words []string, journal io.Writer) error {
 	flags.StringVar(&config.printerAddress, "printer", "", "the printer's address")
 	flags.StringVar(&config.websocketURL, "printer-websocket", "", "the printer's websocket, when it is not ws://<printer>:3030/websocket")
 	flags.StringVar(&config.uploadURL, "printer-upload", "", "where the printer takes uploads, when it is not http://<printer>")
-	flags.StringVar(&config.stateDirectory, "state-directory", ".", "where the event log is kept")
+	flags.StringVar(&config.stateDirectory, "state-directory", ".", "where the event log and the G-code are kept")
 	if err := flags.Parse(words); err != nil {
 		return err
 	}
@@ -122,6 +124,12 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 	}
 	printerService.SetRequester(printerSession)
 
+	library, err := openLibrary(config, printerService)
+	if err != nil {
+		return err
+	}
+	followJobs := library.FollowJobs(printerService)
+
 	operations, err := client.Operations(api.Document)
 	if err != nil {
 		return err
@@ -129,6 +137,7 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 	printerAPI := api.New(api.Config{
 		Source:     printerService,
 		Connection: printerSession,
+		GCode:      library,
 		Camera:     camera.Camera{Requester: printerService, HTTP: &http.Client{}, MeterProvider: otel.GetMeterProvider()},
 		Uploader:   upload.Uploader{BaseURL: config.uploadURL, HTTP: &http.Client{}, MeterProvider: otel.GetMeterProvider()},
 	})
@@ -148,6 +157,7 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 	var workers sync.WaitGroup
 	workers.Go(func() { printerSession.Run(ctx) })
 	workers.Go(func() { printerService.KeepFresh(ctx) })
+	workers.Go(func() { followJobs(ctx) })
 	workers.Go(func() {
 		<-ctx.Done()
 		stopping, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -163,6 +173,16 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 		return nil
 	}
 	return err
+}
+
+// openLibrary is the G-code kept in the state directory, read from the
+// printer's HTTP side.
+func openLibrary(config serveConfig, printerService *service.Service) (*gcode.Library, error) {
+	kept, err := gcode.OpenStore(filepath.Join(config.stateDirectory, gcodeDirectory), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	return gcode.New(gcode.Config{Store: kept, Printer: printerService, BaseURL: config.uploadURL, HTTP: &http.Client{}})
 }
 
 // measured wraps the server's routes so each request's span and metrics carry

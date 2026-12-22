@@ -117,6 +117,9 @@ func (api *API) registerFiles() {
 			return nil, huma.Error501NotImplemented("this server has no uploader")
 		}
 		result, err := api.config.Uploader.Upload(ctx, input.Name, bytes.NewReader(input.RawBody))
+		if err == nil {
+			api.keep(ctx, input.Name, input.RawBody)
+		}
 		return &uploadOutput{Body: result}, problem(err, "the printer did not take the file in time")
 	})
 	huma.Register(api.huma, huma.Operation{
