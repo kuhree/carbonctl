@@ -20,7 +20,7 @@ export function multiply(a, b) {
 
 // cameraOf turns an orbit into what the shaders need. Yaw 0 looks from the
 // front; a positive yaw walks to the right.
-export function cameraOf({ yaw, pitch, distance, target }, aspect) {
+export function cameraOf({ yaw, pitch, distance, target, zoom = 1 }, aspect) {
   const [cosYaw, sinYaw, cosPitch, sinPitch] = [Math.cos(yaw), Math.sin(yaw), Math.cos(pitch), Math.sin(pitch)];
   const back = [sinYaw * cosPitch, -cosYaw * cosPitch, sinPitch];
   const right = [cosYaw, sinYaw, 0];
@@ -35,7 +35,7 @@ export function cameraOf({ yaw, pitch, distance, target }, aspect) {
   ]);
   const near = Math.max(4, distance - 300);
   const far = distance + 1400;
-  const scale = 1 / Math.tan(fieldOfView / 2);
+  const scale = zoom / Math.tan(fieldOfView / 2);
   const projection = new Float32Array([
     scale / aspect, 0, 0, 0,
     0, scale, 0, 0,

@@ -33,8 +33,7 @@ export const views = {
 //   ended: up to the last layer the printer reported
 //   whole: all of it
 export function stageOf(phase, job) {
-  if (!job) return "none";
-  if (phase === "preparing") return "waiting";
+  if (!job || (isJobUnderway(phase) && job.outcome)) return "none";
   if (isJobUnderway(phase)) return job.current_layer > 0 ? "printing" : "waiting";
   if (phase === "complete") return "whole";
   if (phase === "stopped" || phase === "failed") return "ended";
@@ -70,10 +69,9 @@ export function stillPartsFor(back, view, spoolColours) {
 }
 
 export function movingPartsFor(head, bed, view) {
-  const parts = [
-    { name: "nozzle", offset: [head[0], head[1], 0] },
-    { name: "bed", offset: [0, 0, -bed] },
-  ];
+  const parts = [{ name: "bed", offset: [0, 0, -bed] }];
+  if (!head) return parts;
+  parts.push({ name: "nozzle", offset: [head[0], head[1], 0] });
   if (view === "printer") {
     parts.push(
       { name: "head", offset: [head[0], head[1], 0] },
@@ -87,7 +85,7 @@ export function movingPartsFor(head, bed, view) {
 // veiledPartsFor is what is drawn see-through: near the part the head would
 // hide what it is making.
 export function veiledPartsFor(head, view) {
-  return view === "printer" ? [] : [{ name: "head", offset: [head[0], head[1], 0] }];
+  return view === "follow" && head ? [{ name: "head", offset: [head[0], head[1], 0] }] : [];
 }
 
 // stretchesOf cuts the beads at a place of the path. `still` is every

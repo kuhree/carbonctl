@@ -22,13 +22,13 @@ function prepare(part) {
   model = { renderer, bounds, beads, look: lookOf("filament", part) };
 }
 
-function draw({ angle, width, height, ratio }) {
+function draw({ angle, width, height, ratio, zoom }) {
   if (!model) return;
   const { renderer, bounds, beads, look } = model;
   renderer.resize(width, height, ratio);
   const orbit = orbitFor("part", angle, { bounds, bed: 0 }, width / height);
   renderer.draw({
-    camera: cameraOf(orbit, width / height), look, bedPlace: [0, 0, 0],
+    camera: cameraOf({ ...orbit, zoom }, width / height), look, bedPlace: [0, 0, 0],
     still: { isStale: true, parts: [], beads }, ghost: { isStale: true, parts: [], beads: [] },
     moving: { parts: [], beads: [] }, veil: { parts: [] },
     ink: [0.08, 0.13, 0.11], ghostInk: [0, 0, 0], lineStrength: 0.5,

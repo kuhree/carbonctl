@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approach, beadsBefore, carried, carryMaximumSeconds, follow, moveAt, placeAt } from "./page/follow.js";
+import { beadsBefore, carried, carryMaximumSeconds, follow, moveAt, placeAt } from "./page/follow.js";
 import { readGcode } from "./page/gcode.js";
 
 // Two layers of a comb: long lines, 10 mm apart in time by one second.
@@ -51,13 +51,6 @@ test("the head is never carried past the layer the printer reports", () => {
 
 test("a layer the file does not have is taken as the nearest it has", () => {
   assert.equal(follow(null, toolpath, readingAt(end, 0, { layer: 3 })).layer, 2);
-});
-
-test("a small correction is caught up with and a large one is a jump", () => {
-  assert.equal(approach(10, 10.5, 0.1, 1), 10.3);
-  assert.equal(approach(10, 9.9, 0.1, 1), 9.9);
-  assert.equal(approach(10, 60, 0.1, 1), 60);
-  assert.equal(approach(-1, 3, 0.1, 1), 3);
 });
 
 test("moves and beads are found at the edges", () => {

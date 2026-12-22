@@ -29,6 +29,7 @@
           <p id="job-name" class="job-name"></p>
           <p id="phase-note" class="note" hidden></p>
           <figure class="preview" data-part="false">
+            <div class="camera-controls"></div>
             <div class="preview-picture">
               <canvas id="preview" role="img" aria-label="The printer" tabindex="0" hidden></canvas>
               <p id="preview-readout" class="preview-readout"></p>
@@ -214,14 +215,25 @@
         <h2 id="model-name"></h2>
         <button class="button" autofocus>Close</button>
       </form>
-      <div class="part-picture">
-        <img alt="" hidden />
-        <canvas tabindex="0" aria-label="Planned part. Use arrow keys to turn." hidden></canvas>
+      <div class="planned-part">
+        <div class="camera-controls"></div>
+        <div class="part-picture">
+          <img alt="" hidden />
+          <canvas tabindex="0" aria-label="Planned part. Use arrow keys to turn." hidden></canvas>
+        </div>
       </div>
       <p class="quiet" role="status"></p>
       <dl class="facts"></dl>
       <a class="button" download>Download G-code</a>
     </dialog>
+
+    <dialog id="expanded" aria-label="Expanded 3D view"></dialog>
+    <template id="camera-buttons">
+      <button type="button" class="button small" data-out aria-label="Zoom out">−</button>
+      <button type="button" class="button small" data-in aria-label="Zoom in">+</button>
+      <button type="button" class="button small" data-reset>Reset view</button>
+      <button type="button" class="button small" data-expand aria-haspopup="dialog">Expand ↗</button>
+    </template>
 
     <dialog id="confirmation" class="confirmation">
       <form method="dialog">
