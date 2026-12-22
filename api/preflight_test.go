@@ -274,8 +274,9 @@ func TestNozzleOffIsHeldWhileAHomeRuns(t *testing.T) {
 	if !slices.Contains(f.link.Sent, sdcp.CommandSetStatus) {
 		t.Fatal("the held request was lost")
 	}
-	var refused problemBody
-	if answer := f.call(http.MethodPost, "/print/start", `{"filename":"part.gcode"}`, &refused); answer.Code != http.StatusConflict || !strings.Contains(refused.Detail, "needs a restart") {
-		t.Fatal(answer.Body)
+	var status Status
+	f.call(http.MethodGet, "/status", "", &status)
+	if status.HomeNote != printer.StalledNote || status.RestartReason != "" {
+		t.Fatal(status)
 	}
 }

@@ -20,11 +20,15 @@ func clock(value string) time.Time {
 func TestTheHomeThatNeverMoved(t *testing.T) {
 	home := Home{StartedAt: clock("20:00:31")}
 	home = home.Observe(clock("20:01:39"), sdcp.Status{NozzleTemperature: 120})
-	if ended, _ := home.Ended(clock("20:03:30")); ended {
-		t.Fatal("ended early")
+	if home.Next(clock("20:03:30")) != HomeWait || home.Next(clock("20:03:31")) != HomeStalled {
+		t.Fatal("not stalled at 3 minutes")
 	}
-	if ended, stalled := home.Ended(clock("20:03:31")); !ended || !stalled {
-		t.Fatal("not stalled")
+	if !home.NeedsRelease(clock("20:01:39")) {
+		t.Fatal("a Home with its nozzle off needs its release")
+	}
+	home.ReleasedAt = clock("20:19:26")
+	if home.NeedsRelease(clock("20:19:27")) || home.Next(clock("20:22:25")) != HomeWait || home.Next(clock("20:22:26")) != HomeReleaseFailed {
+		t.Fatal("the release has its own 3 minutes")
 	}
 }
 
@@ -32,10 +36,10 @@ func TestAHomeEndsAfterItHeatsAndRests(t *testing.T) {
 	home := Home{StartedAt: clock("20:00:31")}
 	home = home.Observe(clock("20:01:04"), sdcp.Status{NozzleTemperature: 139})
 	home = home.Observe(clock("20:01:20"), sdcp.Status{NozzleTemperature: 140, Position: sdcp.Position{Z: 5}})
-	if ended, _ := home.Ended(clock("20:01:49")); ended {
+	if home.Next(clock("20:01:49")) != HomeWait {
 		t.Fatal("ended while the head had just moved")
 	}
-	if ended, stalled := home.Ended(clock("20:01:50")); !ended || stalled {
+	if home.Next(clock("20:01:50")) != HomeDone {
 		t.Fatal("did not end")
 	}
 }
@@ -77,7 +81,7 @@ func TestTheRecordedStuckHomeAndItsRelease(t *testing.T) {
 	observe("23:22:08", still(0, 79)) // turned off while heating
 	observe("23:22:11", still(0, 87))
 	observe("23:24:04", still(0, 59))
-	if ended, _ := home.Ended(clock("23:24:05")); ended || home.PassedHeat || home.Finished {
+	if home.Next(clock("23:24:05")) != HomeWait || home.PassedHeat || home.Finished {
 		t.Fatalf("the stuck Home: %+v", home)
 	}
 	observe("23:24:10", still(140, 60))
@@ -91,7 +95,7 @@ func TestTheRecordedStuckHomeAndItsRelease(t *testing.T) {
 		t.Fatal("finished while the nozzle target was still 140")
 	}
 	observe("23:25:01", reading(0, 140, 202, 264.5, 14.36))
-	if ended, stalled := home.Ended(clock("23:25:01")); !home.Finished || !ended || stalled {
+	if !home.Finished || home.Next(clock("23:25:01")) != HomeDone {
 		t.Fatalf("the released Home: %+v", home)
 	}
 }

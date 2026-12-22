@@ -22,6 +22,7 @@ type Status struct {
 	StartingFilename   string                   `json:"starting_filename,omitempty" doc:"The accepted start requested this file. The printer has not named its job yet."`
 	PreparationStalled bool                     `json:"preparation_stalled,omitempty" doc:"Preparing with no print status, heater target or reported movement for at least a minute. Even a stop on the screen can leave the printer in this state."`
 	HeldNote           string                   `json:"held_note,omitempty" doc:"A nozzle request waiting for a Home to finish."`
+	HomeNote           string                   `json:"home_note,omitempty" doc:"An earlier Home is being finished first, or is stuck until the next start or Home."`
 	RestartReason      string                   `json:"restart_reason,omitempty" doc:"Why the printer needs a restart before the next start."`
 	StopNote           string                   `json:"stop_note,omitempty" doc:"An accepted stop the printer has not acted on yet."`
 	Job                *printer.Job             `json:"job,omitempty" doc:"The job underway, or the last one carbonctl saw."`
@@ -89,6 +90,7 @@ func statusOf(state printer.State, now time.Time) Status {
 		HasFeeder:     bool(status.FeederConnected),
 		IsTimeLapseOn: bool(status.TimeLapse),
 		HeldNote:      state.HeldNote,
+		HomeNote:      state.HomeNote,
 		StopNote:      state.StopNote,
 	}
 	if state.RestartNeeded {

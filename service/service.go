@@ -37,6 +37,8 @@ type Config struct {
 	// HomePath keeps a running Home and its held request across restarts of
 	// carbonctl; empty keeps them in memory.
 	HomePath string
+	// HomePollInterval is how often a request waiting for a Home looks again.
+	HomePollInterval time.Duration
 }
 
 type Service struct {
@@ -56,6 +58,11 @@ type Service struct {
 	// was accepted since, while preparing.
 	startedAt   time.Time
 	stopPending bool
+	// advancing holds one Home step or release at a time; starting one start.
+	advancing sync.Mutex
+	starting  sync.Mutex
+	waiting   int
+	restarts  int
 }
 
 // Update is what a subscriber gets after each status the printer sends: the
@@ -90,6 +97,9 @@ func New(ctx context.Context, config Config) (*Service, error) {
 	}
 	if config.StartResendDelay == 0 {
 		config.StartResendDelay = printer.StartResendDelay
+	}
+	if config.HomePollInterval == 0 {
+		config.HomePollInterval = 500 * time.Millisecond
 	}
 	records, err := config.Store.Records(ctx, store.Query{Newest: true})
 	if err != nil {
@@ -223,6 +233,11 @@ func (service *Service) KeepFresh(ctx context.Context) {
 // Send sends a command unless it is one of the few that would wreck a print
 // now (printer.Permit). The printer's own refusal comes back as a Response.
 func (service *Service) Send(ctx context.Context, command sdcp.Command, parameters any) (sdcp.Response, error) {
+	if command == sdcp.CommandHomeAxis {
+		if err := service.finishHome(ctx, command); err != nil {
+			return sdcp.Response{}, err
+		}
+	}
 	service.mutex.Lock()
 	state, requester := service.current(), service.config.Requester
 	service.mutex.Unlock()

@@ -19,8 +19,12 @@ const (
 	homeHeatTolerance = 2.0
 	// HomeQuiet is how long the head must rest after a Home heated or moved.
 	HomeQuiet = 30 * time.Second
-	// HomeTimeLimit is how long a Home may take; an estimate.
+	// HomeTimeLimit is how long a Home may take, from when it was sent or
+	// released; an estimate.
 	HomeTimeLimit = 3 * time.Minute
+	// homeReportDelay is how long a new Home may take to report its nozzle
+	// target; it took 4 s on 2026-12-22.
+	homeReportDelay = 10 * time.Second
 	// restartOffline is the shortest absence read as a restart: one took 51 s
 	// on 2026-12-22, and a 2 s drop that day restarted nothing.
 	restartOffline = 30 * time.Second
@@ -39,7 +43,23 @@ type Home struct {
 	Finished     bool    `json:"finished"`
 	// Held is the lower nozzle target waiting for the Home to end.
 	Held *float64 `json:"held_nozzle_target,omitempty"`
+	// Stalled: out of time without getting past its heating. It is released by
+	// setting 140 again, and only for a start or Home someone asked for, at
+	// ReleasedAt.
+	Stalled    bool      `json:"stalled,omitempty"`
+	ReleasedAt time.Time `json:"released_at,omitzero"`
 }
+
+// HomeStep is what is due for a Home.
+type HomeStep int
+
+const (
+	HomeWait HomeStep = iota
+	HomeDone
+	HomeStalled
+	// HomeReleaseFailed: a released Home did not end in time.
+	HomeReleaseFailed
+)
 
 func (home Home) Observe(at time.Time, status sdcp.Status) Home {
 	if status.Position != home.Position {
@@ -57,14 +77,31 @@ func (home Home) Observe(at time.Time, status sdcp.Status) Home {
 	return home
 }
 
-// Ended says whether a held request may be sent now, and whether the Home
-// stalled: out of time without ever getting past its heating.
-func (home Home) Ended(now time.Time) (ended, stalled bool) {
-	if home.Finished || home.PassedHeat && now.Sub(home.ActiveAt) >= HomeQuiet {
-		return true, false
+// Next is what is due for the Home now.
+func (home Home) Next(now time.Time) HomeStep {
+	switch {
+	case home.Finished || home.PassedHeat && now.Sub(home.ActiveAt) >= HomeQuiet:
+		return HomeDone
+	case !home.ReleasedAt.IsZero():
+		if now.Sub(home.ReleasedAt) >= HomeTimeLimit {
+			return HomeReleaseFailed
+		}
+	case home.Stalled || now.Sub(home.StartedAt) < HomeTimeLimit:
+	case home.PassedHeat:
+		return HomeDone
+	default:
+		return HomeStalled
 	}
-	overdue := now.Sub(home.StartedAt) >= HomeTimeLimit
-	return overdue, overdue && !home.PassedHeat
+	return HomeWait
+}
+
+// NeedsRelease says whether a Home someone is waiting on has to be given its
+// 140 °C again: it never got past heating and is no longer heating for it.
+func (home Home) NeedsRelease(now time.Time) bool {
+	if home.PassedHeat || !home.ReleasedAt.IsZero() {
+		return false
+	}
+	return home.Stalled || home.NozzleTarget != HomeNozzleTarget && now.Sub(home.StartedAt) >= homeReportDelay
 }
 
 // Restarted says whether an absence this long was the printer restarting.
@@ -80,7 +117,12 @@ func HeldNote(target float64) string {
 	return fmt.Sprintf("Homing needs 140 °C; lowering to %.0f °C when it finishes", target)
 }
 
-const RestartReason = "a Home did not finish within 3 minutes; the printer needs a restart"
+const (
+	RestartReason = "a Home did not finish within 3 minutes of being released; the printer needs a restart"
+	// FinishingNote shows while a request waits for an earlier Home.
+	FinishingNote = "Finishing an earlier home first, about 1 min"
+	StalledNote   = "A Home is stuck; the next start or Home finishes it first"
+)
 
 const (
 	// levelingUsual is from start to the end of leveling: ten starts took
