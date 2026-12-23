@@ -219,6 +219,10 @@ func pair(left, right string, width int) string {
 	return left + strings.Repeat(" ", gap) + right
 }
 
+func isFinishingHome(status *api.Status) bool {
+	return status != nil && strings.HasPrefix(status.HomeNote, "Finishing")
+}
+
 func statusNotes(status *api.Status) []watchLine {
 	var notes []watchLine
 	if status.RestartReason != "" {
@@ -229,6 +233,9 @@ func statusNotes(status *api.Status) []watchLine {
 	}
 	if status.HomeNote != "" {
 		notes = append(notes, watchLine{Text: "! " + safeText(status.HomeNote), Style: styleWarn})
+		if isFinishingHome(status) {
+			notes = append(notes, watchLine{Text: "  carbonctl stop cancels the waiting start", Style: styleDim})
+		}
 	}
 	if status.StopNote != "" {
 		notes = append(notes, watchLine{Text: "! " + safeText(status.StopNote), Style: styleWarn})
@@ -300,6 +307,10 @@ func summary(view watchView, width int) []watchLine {
 		headerStyle := phaseStyle(status.Phase)
 		right := "● live"
 		left := "● " + title
+		if isFinishingHome(status) && !status.Phase.Underway() {
+			headerStyle = styleWarn
+			left = "● Finishing home"
+		}
 		if jobUnderway(*status) {
 			job := status.Job
 			right = fmt.Sprintf("%.0f%% · layer %d/%d", job.Progress, job.CurrentLayer, job.TotalLayers)

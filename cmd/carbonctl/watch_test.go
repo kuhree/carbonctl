@@ -209,4 +209,15 @@ func TestSafeTextAndWideSplit(t *testing.T) {
 			t.Fatalf("missing %q in wide offline view:\n%s", want, got)
 		}
 	}
+	view.Status.IsConnected = true
+	view.Status.Phase = printer.PhaseIdle
+	view.Status.Job = nil
+	view.Status.HeldNote = ""
+	view.Status.HomeNote = printer.FinishingNote
+	got = texts(watchLines(view, 80, 24))
+	for _, want := range []string{"Finishing home", printer.FinishingNote, "stop cancels"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in finishing-home view:\n%s", want, got)
+		}
+	}
 }

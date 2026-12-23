@@ -55,8 +55,15 @@ export function phaseTitle(phase) {
   return (phases[phase] ?? { title: String(phase ?? "Unknown") }).title;
 }
 
-export function allowedActions(phase, isCurrent) {
-  return isCurrent ? (actionsOfPhase[phase] ?? actionsOfPhase.unknown) : actionsOfPhase.unknown;
+export function isWaitingForEarlierHome(status) {
+  return Boolean(status?.home_note && /^Finishing\b/i.test(status.home_note));
+}
+
+export function allowedActions(phase, isCurrent, status = null) {
+  if (!isCurrent) return actionsOfPhase.unknown;
+  const actions = actionsOfPhase[phase] ?? actionsOfPhase.unknown;
+  if (isWaitingForEarlierHome(status) && !actions.includes("stop")) return [...actions, "stop"];
+  return actions;
 }
 
 export function canStartPrint(phase, isCurrent) {
@@ -177,6 +184,7 @@ export function viewOfStatus(status, secondsSinceReceived, now, isStreamOpen = t
   const phase = status?.phase ?? "unknown";
   const described = phases[phase] ?? { title: String(phase), tone: "neutral" };
   const isUnderway = isJobUnderway(phase);
+  const isFinishingHome = isCurrent && isWaitingForEarlierHome(status);
   const job = isUnderway && status?.job?.outcome ? null : status?.job ?? null;
   const remainingSeconds = Number(status?.remaining_seconds) || 0;
   const hasEstimate = isUnderway && remainingSeconds > 0;
@@ -185,9 +193,10 @@ export function viewOfStatus(status, secondsSinceReceived, now, isStreamOpen = t
   return {
     connection,
     isCurrent,
+    isFinishingHome,
     phase,
-    phaseTitle: status ? described.title : "Waiting",
-    tone: isCurrent ? described.tone : "muted",
+    phaseTitle: !status ? "Waiting" : isFinishingHome && !isUnderway ? "Finishing home" : described.title,
+    tone: !isCurrent ? "muted" : isFinishingHome && !isUnderway ? "held" : described.tone,
     notes,
     note: notes.map((entry) => entry.text).join(" "),
     startingFilename: isUnderway && !job?.filename ? status.starting_filename : null,
@@ -208,9 +217,9 @@ export function viewOfStatus(status, secondsSinceReceived, now, isStreamOpen = t
       bed: temperatureOf("Bed", status?.temperatures?.bed, true),
       chamber: temperatureOf("Chamber", status?.temperatures?.chamber, false),
     },
-    actions: allowedActions(phase, isCurrent),
-    canStart: canStartPrint(phase, isCurrent),
-    canMove: isCurrent && !isUnderway,
+    actions: allowedActions(phase, isCurrent, status),
+    canStart: !isFinishingHome && canStartPrint(phase, isCurrent),
+    canMove: isCurrent && !isUnderway && !isFinishingHome,
     isLightOn: Boolean(status?.is_light_on),
     speedPercent: Number(status?.speed_percent) || 0,
     fansPercent: {

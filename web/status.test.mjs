@@ -81,3 +81,28 @@ test("problemDetail cleans internal package prefixes", () => {
   const body = JSON.stringify({ detail: "session: the printer is not connected" });
   assert.equal(problemDetail(503, body), "The printer is not connected");
 });
+
+test("waiting for an earlier home surfaces stop and disables starting another print", () => {
+  const finishing = viewOfStatus(
+    { is_connected: true, phase: "idle", home_note: "Finishing an earlier home first, about 1 min" },
+    0,
+    new Date(0),
+  );
+  assert.equal(finishing.isFinishingHome, true);
+  assert.equal(finishing.phaseTitle, "Finishing home");
+  assert.equal(finishing.tone, "held");
+  assert.deepEqual(finishing.actions, ["stop"]);
+  assert.equal(finishing.canStart, false);
+  assert.equal(finishing.canMove, false);
+  assert.equal(finishing.notes[0].text, "Finishing an earlier home first, about 1 min");
+
+  const stuck = viewOfStatus(
+    { is_connected: true, phase: "idle", home_note: "A Home is stuck; the next start or Home finishes it first" },
+    0,
+    new Date(0),
+  );
+  assert.equal(stuck.isFinishingHome, false);
+  assert.equal(stuck.canStart, true);
+  assert.deepEqual(stuck.actions, []);
+  assert.equal(stuck.notes[0].tone, "held");
+});

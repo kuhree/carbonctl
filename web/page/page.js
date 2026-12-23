@@ -36,6 +36,7 @@ const state = {
   files: [],
   fileQuery: "",
   moveDistanceMillimetres: 10,
+  pendingStartFilename: "",
   printerName: "",
   view: viewOfStatus(null, 0, new Date()),
   preview: null,
@@ -209,10 +210,12 @@ function renderStatus() {
 
   find("#now").dataset.tone = view.tone;
   find("#phase").textContent = view.phaseTitle;
-  find("#job-caption").textContent = view.job?.caption ?? "";
-  const jobName = view.startingFilename
-    ? view.startingFilename
-    : view.job?.name ?? (view.isUnderway ? "Waiting for the printer to name the job" : "Ready for a print");
+  find("#job-caption").textContent = view.isFinishingHome ? "" : view.job?.caption ?? "";
+  const jobName = state.pendingStartFilename && !view.isUnderway
+    ? `Starting ${state.pendingStartFilename}`
+    : view.startingFilename
+      ? view.startingFilename
+      : view.job?.name ?? (view.isUnderway ? "Waiting for the printer to name the job" : "Ready for a print");
   find("#job-name").textContent = jobName;
   renderNotes(view.notes);
 
@@ -230,8 +233,11 @@ function renderStatus() {
 
   for (const button of findAll("[data-action]")) {
     button.hidden = !view.actions.includes(button.dataset.action) || !state.listed.has(button.dataset.action);
+    if (button.dataset.action === "stop") {
+      button.textContent = view.isFinishingHome && !view.isUnderway ? "Cancel start" : "Stop";
+    }
   }
-  for (const button of findAll("[data-start]")) button.disabled = !view.canStart;
+  for (const button of findAll("[data-start]")) button.disabled = !view.canStart || state.pendingStartFilename !== "";
   state.preview?.update(state.status, view.isCurrent);
   renderTemperatures(view);
   renderMachine(view);
@@ -426,7 +432,17 @@ async function startPrint(control, file, name) {
     isDestructive: false,
   });
   if (!isConfirmed) return;
-  await attempt(control, "start", { file, isBedLevelingOn, isTimeLapseOn });
+  state.pendingStartFilename = name;
+  const previousLabel = control.textContent;
+  control.textContent = "Starting…";
+  renderStatus();
+  try {
+    await attempt(control, "start", { file, isBedLevelingOn, isTimeLapseOn });
+  } finally {
+    state.pendingStartFilename = "";
+    control.textContent = previousLabel;
+    renderStatus();
+  }
 }
 
 async function deleteFile(control, file, name) {
@@ -442,12 +458,22 @@ async function deleteFile(control, file, name) {
 
 async function act(button) {
   if (button.dataset.action === "stop") {
-    const isConfirmed = await askToConfirm({
-      title: "Stop the print?",
-      text: "The job ends and cannot be resumed. To hold it instead, pause.",
-      confirmLabel: "Stop the print",
-      isDestructive: true,
-    });
+    const isCancellingHomeWait = state.view.isFinishingHome && !state.view.isUnderway;
+    const isConfirmed = await askToConfirm(
+      isCancellingHomeWait
+        ? {
+            title: "Cancel the waiting start?",
+            text: "Stops waiting for the earlier home. The print will not begin, and the nozzle turns off once homing finishes.",
+            confirmLabel: "Cancel start",
+            isDestructive: true,
+          }
+        : {
+            title: "Stop the print?",
+            text: "The job ends and cannot be resumed. To hold it instead, pause.",
+            confirmLabel: "Stop the print",
+            isDestructive: true,
+          },
+    );
     if (!isConfirmed) return;
   }
   await attempt(button, button.dataset.action);
