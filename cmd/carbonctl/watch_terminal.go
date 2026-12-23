@@ -32,8 +32,7 @@ func dimensions(file *os.File) (int, int, bool) {
 	if size.Col == 0 || size.Row == 0 {
 		return watchWidthDefault, watchHeightDefault, true
 	}
-	// Stay short of the right margin: erase-to-end there erases the last cell.
-	return min(maximumColumns, max(1, int(size.Col)-1)), min(maximumRows, int(size.Row)), true
+	return min(maximumColumns, int(size.Col)), min(maximumRows, int(size.Row)), true
 }
 
 type keyDecoder byte
@@ -206,6 +205,7 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 	drawings := make(chan drawing)
 	var view watchView
 	var previous []watchLine
+	clear := ""
 	var request copyRequest
 	var listing chan []api.File
 	var model modelCache
@@ -221,9 +221,11 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 		}
 		lines := renderView(view, width, height, &model)
 		if changes := renderChanges(previous, lines, color); changes != "" {
-			if _, err := fmt.Fprint(file, changes); err != nil {
+			// Synchronized output: the terminal shows the frame whole.
+			if _, err := fmt.Fprint(file, "\x1b[?2026h"+clear+changes+"\x1b[?2026l"); err != nil {
 				return err
 			}
+			clear = ""
 		}
 		previous = lines
 		select {
@@ -236,7 +238,7 @@ func (watcher *watcher) display(ctx context.Context, file *os.File, keys <-chan 
 				return nil
 			}
 			previous = nil
-			fmt.Fprint(file, "\x1b[H\x1b[2J")
+			clear = "\x1b[H\x1b[2J"
 		case key, ok := <-keys:
 			if !ok || key == 'q' && view.page != filterPage || key == 3 {
 				return nil

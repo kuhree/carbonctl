@@ -22,8 +22,9 @@ const (
 	// watchReconnectDelay is how long watch waits before it opens the
 	// stream again after losing it.
 	watchReconnectDelay = 2 * time.Second
-	// watchRecordsKept is how many records watch holds to show the last few.
-	watchRecordsKept    = 100
+	// watchRecordsKept is how many events watch holds to show the last ones:
+	// more than a tall window has rows. Layer changes are not held.
+	watchRecordsKept    = 500
 	problemMaximumBytes = 1 << 20
 )
 
@@ -51,12 +52,20 @@ func applyEvent(view watchView, event client.StreamEvent) (watchView, error) {
 		if err := json.Unmarshal([]byte(event.Data), &record); err != nil {
 			return view, fmt.Errorf("the record event: %w", err)
 		}
-		view.Records = append(view.Records, record)
-		if len(view.Records) > watchRecordsKept {
-			view.Records = view.Records[len(view.Records)-watchRecordsKept:]
-		}
+		view.Records = keepRecords(view.Records, record)
+		view.LastSequence = record.Sequence
 	}
 	return view, nil
+}
+
+// keepRecords adds the records the page lists, and holds the last of them.
+func keepRecords(kept []store.Record, records ...store.Record) []store.Record {
+	for _, record := range records {
+		if record.Event.Kind != printer.EventLayerChanged {
+			kept = append(kept, record)
+		}
+	}
+	return kept[max(0, len(kept)-watchRecordsKept):]
 }
 
 type watcher struct {
@@ -81,7 +90,7 @@ func (watcher *watcher) loadRecentRecords(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	result, err := watcher.caller.Call(ctx, operation, map[string]any{"newest": true, "limit": watchRecordsKept}, nil)
+	result, err := watcher.caller.Call(ctx, operation, map[string]any{"newest": true, "limit": store.QueryMaximum}, nil)
 	if err != nil {
 		return err
 	}
@@ -94,7 +103,10 @@ func (watcher *watcher) loadRecentRecords(ctx context.Context) error {
 	if err := json.Unmarshal(result.Body, &listed); err != nil {
 		return err
 	}
-	watcher.view.Records = listed.Records[max(0, len(listed.Records)-watchRecordsKept):]
+	watcher.view.Records = keepRecords(nil, listed.Records...)
+	if count := len(listed.Records); count > 0 {
+		watcher.view.LastSequence = listed.Records[count-1].Sequence
+	}
 	return nil
 }
 
@@ -107,8 +119,8 @@ func (watcher *watcher) follow(ctx context.Context) error {
 		return err
 	}
 	arguments := map[string]any{}
-	if count := len(watcher.view.Records); count > 0 {
-		arguments["after"] = watcher.view.Records[count-1].Sequence
+	if watcher.view.LastSequence > 0 {
+		arguments["after"] = watcher.view.LastSequence
 	}
 	opening := time.AfterFunc(watchRequestTimeout, cancel)
 	defer opening.Stop()
