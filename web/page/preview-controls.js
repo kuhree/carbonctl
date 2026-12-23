@@ -50,17 +50,18 @@ export class PreviewControls {
     this.figure.dataset.replay = String(replay !== null);
     this.figure.dataset.part = String(toolpath !== null);
     if (toolpath !== this.toolpath || paint !== this.paint) this.drawLegend(toolpath, paint);
-    const line = bead ? `${featureName(bead.feature)}, ${Math.round(bead.speed)} mm/s` : "";
+    const line = bead ? `${featureName(bead.feature)} · ${Math.round(bead.speed)} mm/s` : "";
     setText(this.readout, [replay && `Replay of ${replay.name}`, line].filter(Boolean).join(" · "));
     setText(this.play, replay?.isPlaying ? "Pause replay" : "Play replay");
     for (const entry of this.legend.children) entry.toggleAttribute("data-now", paint === "feature" && entry.dataset.key === bead?.feature);
     if (!toolpath) return;
     this.layer.max = String(toolpath.layerCount);
     if (Number(this.layer.value) !== layer) this.layer.value = String(layer);
-    const text = `Layer ${layer} of ${toolpath.layerCount}`;
+    const text = `Layer ${layer} / ${toolpath.layerCount}`;
     setText(this.layerText, text);
-    this.layer.setAttribute("aria-valuetext", text);
+    this.layer.setAttribute("aria-valuetext", `Layer ${layer} of ${toolpath.layerCount}`);
     this.now.disabled = !isHeld;
+    this.now.hidden = !isHeld;
   }
 
   drawLegend(toolpath, paint) {

@@ -8,16 +8,19 @@ import {
   describeFile,
   describeHistoryTask,
   describeJob,
+  describeMaterials,
   isJobEvent,
   problemDetail,
+  sortAndFilterFiles,
   titleOf,
   viewOfStatus,
 } from "./view.js";
 
 const eventsKeptMaximum = 200;
-const eventsShownMaximum = 12;
+const eventsShownMaximum = 10;
 const jobsShownMaximum = 8;
 const noticesShownMaximum = 3;
+const noticeAutoDismissMilliseconds = 5500;
 const redrawIntervalMilliseconds = 1000;
 const settingHoldMilliseconds = 6000;
 const openAPIPath = "/openapi.json";
@@ -30,9 +33,13 @@ const state = {
   statusReceivedAtMilliseconds: 0,
   isStreamOpen: true,
   records: [],
+  files: [],
+  fileQuery: "",
+  moveDistanceMillimetres: 10,
   printerName: "",
   view: viewOfStatus(null, 0, new Date()),
   preview: null,
+  lastNotesSignature: "",
 };
 
 const find = (selector, root = document) => root.querySelector(selector);
@@ -45,15 +52,42 @@ function element(tag, className, text) {
   return made;
 }
 
-function showNotice(text) {
+function showNotice(text, tone = "bad") {
   const notices = find("#notices");
+  const normalized = String(text ?? "").trim();
+  if (!normalized) return;
+  for (const existing of notices.children) {
+    if (existing.dataset.text === normalized) return;
+  }
   const notice = element("div", "notice");
+  notice.dataset.tone = tone;
+  notice.dataset.text = normalized;
   const dismiss = element("button", "button small", "Dismiss");
   dismiss.type = "button";
-  dismiss.addEventListener("click", () => notice.remove());
-  notice.append(element("p", "", text), dismiss);
+  const remove = () => notice.remove();
+  dismiss.addEventListener("click", remove);
+  notice.append(element("p", "", normalized), dismiss);
   notices.append(notice);
   while (notices.children.length > noticesShownMaximum) notices.firstElementChild.remove();
+  if (tone !== "bad") {
+    let remaining = noticeAutoDismissMilliseconds;
+    let startedAt = performance.now();
+    let timer = setTimeout(remove, remaining);
+    const onVisibility = () => {
+      if (!notice.isConnected) {
+        document.removeEventListener("visibilitychange", onVisibility);
+        return;
+      }
+      if (document.hidden) {
+        clearTimeout(timer);
+        remaining = Math.max(0, remaining - (performance.now() - startedAt));
+      } else {
+        startedAt = performance.now();
+        timer = setTimeout(remove, remaining);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+  }
 }
 
 async function call(identity, given) {
@@ -71,17 +105,18 @@ async function call(identity, given) {
 
 // attempt makes one call for a control, which is disabled until the answer
 // comes; a failure is shown to the person and answered with undefined.
-async function attempt(control, identity, given) {
+async function attempt(control, identity, given, quietWhenOffline = false) {
   if (control) control.disabled = true;
   try {
     const result = await call(identity, given);
-    if (result?.outcome === "working") showNotice(`Working: ${result.evidence}`);
-    if (result?.note) showNotice(result.note);
-    if (result?.is_pending) showNotice("Stop accepted, not acted on yet");
-    else if (result?.before && result?.phase) showNotice(`${result.before} → ${result.phase}`);
+    if (result?.outcome === "working") showNotice(`Working: ${result.evidence}`, "active");
+    if (result?.note) showNotice(result.note, "held");
+    if (result?.is_pending) showNotice("Stop accepted; waiting for leveling to finish.", "held");
+    else if (result?.before && result?.phase) showNotice(`${result.before} → ${result.phase}`, "active");
     return result ?? null;
   } catch (failure) {
-    showNotice(failure.message);
+    const isOffline = state.status && !state.status.is_connected;
+    if (!quietWhenOffline || !isOffline) showNotice(failure.message, "bad");
     return undefined;
   } finally {
     if (control) control.disabled = false;
@@ -128,6 +163,7 @@ function renderTemperatures(view) {
     find(".reading", tile).textContent = temperature.currentText;
     find(".target", tile).textContent = temperature.targetText;
     tile.dataset.heating = String(temperature.isHeating);
+    tile.dataset.hot = String(temperature.isHot);
     const input = find("input", tile);
     if (input) setValueUnlessEditing(input, Math.round(temperature.targetCelsius));
   }
@@ -146,6 +182,21 @@ function renderMachine(view) {
   find("#move-note").hidden = view.canMove || find("#move").hidden;
 }
 
+function renderNotes(notes) {
+  const list = find("#phase-notes");
+  const signature = JSON.stringify(notes);
+  if (signature === state.lastNotesSignature) return;
+  state.lastNotesSignature = signature;
+  list.replaceChildren(
+    ...notes.map(({ tone, text }) => {
+      const item = element("li", "phase-note", text);
+      item.dataset.tone = tone;
+      return item;
+    }),
+  );
+  list.hidden = notes.length === 0;
+}
+
 function renderStatus() {
   const secondsSinceReceived = state.status ? (performance.now() - state.statusReceivedAtMilliseconds) / 1000 : 0;
   const view = viewOfStatus(state.status, secondsSinceReceived, new Date(), state.isStreamOpen);
@@ -159,16 +210,18 @@ function renderStatus() {
   find("#now").dataset.tone = view.tone;
   find("#phase").textContent = view.phaseTitle;
   find("#job-caption").textContent = view.job?.caption ?? "";
-  find("#job-name").textContent = view.startingFilename ? view.startingFilename : view.job?.name ?? (view.isUnderway ? "Waiting for the printer to name the job" : "No job");
-  const note = find("#phase-note");
-  note.textContent = view.note;
-  note.hidden = view.note === "";
+  const jobName = view.startingFilename
+    ? view.startingFilename
+    : view.job?.name ?? (view.isUnderway ? "Waiting for the printer to name the job" : "Ready for a print");
+  find("#job-name").textContent = jobName;
+  renderNotes(view.notes);
 
-  const showProgress = view.showProgress;
-  const progressPercent = showProgress ? view.job.progressPercent : 0;
+  const showBuild = view.showProgress || view.isUnderway;
+  find("#build-metrics").hidden = !showBuild;
+  const progressPercent = view.showProgress ? view.job.progressPercent : 0;
   find("#progress").setAttribute("aria-valuenow", String(Math.round(progressPercent)));
   find("#progress-fill").style.transform = `scaleX(${progressPercent / 100})`;
-  find("#fact-progress").textContent = showProgress ? view.job.progressText : "—";
+  find("#fact-progress").textContent = view.showProgress ? view.job.progressText : "—";
   find("#fact-layer").textContent = view.job?.layerText ?? "—";
   find("#fact-elapsed").textContent = view.elapsedText;
   find("#fact-remaining").textContent = view.remainingText;
@@ -193,7 +246,9 @@ function row(name, detail, tone) {
   const item = element("li", "row");
   if (tone) item.dataset.tone = tone;
   const text = element("div", "row-text");
-  text.append(element("p", "row-name", name), element("p", "row-detail quiet", detail));
+  const title = element("p", "row-name", name);
+  title.title = name;
+  text.append(title, element("p", "row-detail quiet", detail));
   item.append(text);
   return item;
 }
@@ -213,7 +268,7 @@ function renderEvents() {
 }
 
 async function loadEvents() {
-  const answer = await attempt(null, "list_events", { limit: eventsKeptMaximum });
+  const answer = await attempt(null, "list_events", { limit: eventsKeptMaximum }, true);
   for (const record of answer?.records ?? []) state.records = appendRecord(state.records, record, eventsKeptMaximum);
   state.records.sort((first, second) => first.sequence - second.sequence);
   for (const record of state.records) state.preview.layerChanged(record.event);
@@ -232,7 +287,7 @@ function replayButton(job, name) {
 }
 
 async function loadJobs() {
-  const answer = await attempt(null, "list_jobs");
+  const answer = await attempt(null, "list_jobs", {}, true);
   const jobs = (answer?.jobs ?? []).slice(-jobsShownMaximum).reverse();
   renderRows(
     "#jobs",
@@ -241,8 +296,10 @@ async function loadJobs() {
       const described = describeJob(job);
       const item = row(described.name, described.detail, described.tone);
       if (job.outcome && job.filename) addPicture(item, described.name, { filename: job.filename, at: job.started_at });
-      item.append(element("span", "outcome", described.outcomeText));
-      if (job.outcome && job.filename && state.listed.has("get_gcode")) item.append(replayButton(job, described.name));
+      const meta = element("div", "row-aside");
+      meta.append(element("span", "outcome", described.outcomeText));
+      if (job.outcome && job.filename && state.listed.has("get_gcode")) meta.append(replayButton(job, described.name));
+      item.append(meta);
       return item;
     }),
   );
@@ -250,24 +307,51 @@ async function loadJobs() {
 
 async function loadHistory() {
   if (!state.listed.has("get_history")) return;
-  const answer = await attempt(null, "get_history");
+  const answer = await attempt(null, "get_history", {}, true);
   const tasks = Array.isArray(answer?.tasks) ? answer.tasks : [];
+  find("#history-block").hidden = tasks.length === 0;
   renderRows(
     "#history",
     null,
     tasks.slice(0, jobsShownMaximum).map((task) => {
       const described = describeHistoryTask(task);
-      return row(described.name, described.detail);
+      return row(described.name, described.detail, described.tone);
+    }),
+  );
+}
+
+function renderMaterials(materials) {
+  const trays = describeMaterials(materials);
+  const block = find("#materials-block");
+  block.hidden = trays.length === 0;
+  const list = find("#materials");
+  list.replaceChildren(
+    ...trays.map((tray) => {
+      const item = element("li", "tray");
+      item.dataset.tone = tray.tone;
+      const swatch = element("span", "tray-swatch");
+      if (tray.color) swatch.style.setProperty("--swatch", tray.color);
+      else swatch.dataset.empty = "true";
+      item.append(
+        swatch,
+        element("span", "tray-label", `T${tray.id} · ${tray.label}`),
+        element("span", "tray-state quiet", tray.stateText),
+      );
+      return item;
     }),
   );
 }
 
 async function loadMaterials() {
-  if (state.listed.has("get_materials")) state.preview.setSpools(await attempt(null, "get_materials"));
+  if (!state.listed.has("get_materials")) return;
+  const materials = await attempt(null, "get_materials", {}, true);
+  if (!materials) return;
+  state.preview.setSpools(materials);
+  renderMaterials(materials);
 }
 
 async function loadPrinter() {
-  const printer = await attempt(null, "get_printer");
+  const printer = await attempt(null, "get_printer", {}, true);
   if (!printer) return;
   state.printerName = printer.name || printer.machine_name || "";
   find("#printer-name").textContent = state.printerName || "Printer";
@@ -298,7 +382,7 @@ function fileRow(file) {
     buttons.append(start);
   }
   if (state.listed.has("delete_files")) {
-    const remove = element("button", "button small", "Delete");
+    const remove = element("button", "button small ghost-danger", "Delete");
     remove.type = "button";
     remove.addEventListener("click", () => deleteFile(remove, file, described.name));
     buttons.append(remove);
@@ -307,33 +391,46 @@ function fileRow(file) {
   return item;
 }
 
+function renderFiles() {
+  const all = sortAndFilterFiles(state.files, "");
+  const shown = sortAndFilterFiles(state.files, state.fileQuery);
+  const query = state.fileQuery.trim();
+  const count = find("#files-count");
+  if (all.length === 0) count.textContent = "";
+  else if (query) count.textContent = `${shown.length} of ${all.length}`;
+  else count.textContent = `${all.length} ${all.length === 1 ? "file" : "files"}`;
+  const empty = find("#files-empty");
+  empty.textContent = query && all.length > 0 ? `No files match “${query}”.` : "No files on the printer.";
+  renderRows("#files", "#files-empty", shown.map(fileRow));
+  find("#files-filter-clear").hidden = state.fileQuery === "";
+}
+
 async function loadFiles(control = null) {
   if (!state.listed.has("list_files")) return;
-  const answer = await attempt(control, "list_files");
+  const answer = await attempt(control, "list_files", {}, control === null);
   if (answer === undefined) return;
-  const files = Array.isArray(answer?.files) ? answer.files : [];
-  renderRows("#files", "#files-empty", files.map(fileRow));
+  state.files = Array.isArray(answer?.files) ? answer.files : [];
+  renderFiles();
 }
 
 async function startPrint(control, file, name) {
+  const isBedLevelingOn = find("#is-bed-leveling-on").checked;
+  const isTimeLapseOn = find("#is-time-lapse-on").checked;
+  const optionsSummary = `Bed leveling ${isBedLevelingOn ? "on" : "off"} · Time lapse ${isTimeLapseOn ? "on" : "off"}.`;
   const isConfirmed = await askToConfirm({
     title: `Start ${name}?`,
-    text: "The printer heats up and begins this job.",
-    confirmLabel: "Start",
+    text: `The printer heats up and begins this job. ${optionsSummary}`,
+    confirmLabel: "Start print",
     isDestructive: false,
   });
   if (!isConfirmed) return;
-  await attempt(control, "start", {
-    file,
-    isBedLevelingOn: find("#is-bed-leveling-on").checked,
-    isTimeLapseOn: find("#is-time-lapse-on").checked,
-  });
+  await attempt(control, "start", { file, isBedLevelingOn, isTimeLapseOn });
 }
 
 async function deleteFile(control, file, name) {
   const isConfirmed = await askToConfirm({
     title: `Delete ${name}?`,
-    text: "The file is removed from the printer.",
+    text: "The file is removed from the printer and cannot be recovered.",
     confirmLabel: "Delete",
     isDestructive: true,
   });
@@ -410,7 +507,12 @@ function followStream() {
       loadJobs();
       loadMaterials();
     }
-    if (record.event?.kind === "connected") loadPrinter();
+    if (record.event?.kind === "connected") {
+      loadPrinter();
+      loadFiles();
+      loadHistory();
+      loadMaterials();
+    }
   });
 }
 
@@ -447,28 +549,77 @@ function bindControls() {
   }
   const light = find("#light");
   light.addEventListener("click", () => sendSetting(light, "light", !state.view.isLightOn));
+
+  const distanceButtons = findAll("#move-distance-group [data-distance]");
+  for (const button of distanceButtons) {
+    button.addEventListener("click", () => {
+      state.moveDistanceMillimetres = Number(button.dataset.distance);
+      for (const other of distanceButtons) other.setAttribute("aria-pressed", String(other === button));
+    });
+  }
+
   for (const button of findAll("[data-axis]")) {
     button.addEventListener("click", () =>
       attempt(button, "move_axis", {
         axis: button.dataset.axis,
-        distanceMillimetres: Number(button.dataset.direction) * Number(find("#move-distance").value),
+        distanceMillimetres: Number(button.dataset.direction) * state.moveDistanceMillimetres,
       }),
     );
   }
   const home = find("#home");
   home.addEventListener("click", () => attempt(home, "home_axes", { axes: "XYZ" }));
+
   const filesRefresh = find("#files-refresh");
   filesRefresh.addEventListener("click", () => loadFiles(filesRefresh));
+
+  const filterInput = find("#files-filter");
+  const filterClear = find("#files-filter-clear");
+  filterInput.addEventListener("input", () => {
+    state.fileQuery = filterInput.value;
+    renderFiles();
+  });
+  filterInput.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      state.fileQuery = "";
+      filterInput.value = "";
+      renderFiles();
+      filterInput.blur();
+    }
+  });
+  filterClear.addEventListener("click", () => {
+    state.fileQuery = "";
+    filterInput.value = "";
+    renderFiles();
+    filterInput.focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (find("dialog[open]")) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (find("#files-panel").hidden) return;
+    event.preventDefault();
+    filterInput.focus();
+    filterInput.select();
+  });
+
+  const uploadInput = find("#upload-file");
+  const uploadFilename = find("#upload-filename");
+  uploadInput.addEventListener("change", () => {
+    const chosen = uploadInput.files[0];
+    uploadFilename.textContent = chosen ? chosen.name : "No file chosen (.gcode, .3mf)";
+  });
   find("#upload").addEventListener("submit", async (submitted) => {
     submitted.preventDefault();
-    const chosen = find("#upload-file").files[0];
+    const chosen = uploadInput.files[0];
     if (!chosen) return;
-    const button = find("#upload button");
-    button.textContent = "Uploading";
+    const button = find("#upload-submit");
+    button.textContent = "Uploading…";
     const answer = await attempt(button, "upload_file", { file: chosen });
     button.textContent = "Upload";
     if (answer === undefined) return;
     submitted.target.reset();
+    uploadFilename.textContent = "No file chosen (.gcode, .3mf)";
     await loadFiles();
   });
 }
