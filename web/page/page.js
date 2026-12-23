@@ -180,7 +180,11 @@ function renderMachine(view) {
     range.parentElement.querySelector("output").textContent = `${range.value}%`;
   }
   for (const button of findAll("#move button")) button.disabled = !view.canMove;
-  find("#move-note").hidden = view.canMove || find("#move").hidden;
+  const moveNote = find("#move-note");
+  moveNote.textContent = view.isFinishingHome
+    ? "Axes stay locked while an earlier home finishes."
+    : "Axes stay locked while a job is underway.";
+  moveNote.hidden = view.canMove || find("#move").hidden;
 }
 
 function renderNotes(notes) {
@@ -213,9 +217,11 @@ function renderStatus() {
   find("#job-caption").textContent = view.isFinishingHome ? "" : view.job?.caption ?? "";
   const jobName = state.pendingStartFilename && !view.isUnderway
     ? `Starting ${state.pendingStartFilename}`
-    : view.startingFilename
-      ? view.startingFilename
-      : view.job?.name ?? (view.isUnderway ? "Waiting for the printer to name the job" : "Ready for a print");
+    : view.isFinishingHome && !view.isUnderway
+      ? "Waiting for an earlier home to finish"
+      : view.startingFilename
+        ? view.startingFilename
+        : view.job?.name ?? (view.isUnderway ? "Waiting for the printer to name the job" : "Ready for a print");
   find("#job-name").textContent = jobName;
   renderNotes(view.notes);
 
