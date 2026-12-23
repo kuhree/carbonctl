@@ -13,7 +13,7 @@ import (
 const (
 	// A picture above this many pixels is drawn smaller, and the terminal
 	// scales it to its cells.
-	picturePixelsMaximum = 1_000_000
+	picturePixelsMaximum = 600_000
 	// Above this many segments the part is drawn without smoothing.
 	smoothSegmentsMaximum = 100_000
 	smoothing             = 2
@@ -122,17 +122,29 @@ func modelArea(part toolpath.Layers, rotation angle, finished int, cell cellSize
 // stroke lays a round bead along a line into a depth buffer: the nearest
 // surface at each pixel wins.
 func stroke(depth []float64, width, height int, x, y, z, u, v, w, radius float64) {
-	steps := max(1, int(math.Ceil(math.Hypot(u-x, v-y)/max(1, radius/2))))
-	for i := 0; i <= steps; i++ {
-		t := float64(i) / float64(steps)
-		a, b, c := x+(u-x)*t, y+(v-y)*t, z+(w-z)*t
-		for row := max(0, int(b-radius)); row <= min(height-1, int(b+radius)+1); row++ {
-			for col := max(0, int(a-radius)); col <= min(width-1, int(a+radius)+1); col++ {
-				dx, dy := float64(col)-a, float64(row)-b
-				if rise := radius*radius - dx*dx - dy*dy; rise >= 0 {
-					at := row*width + col
-					depth[at] = max(depth[at], c+math.Sqrt(rise))
-				}
+	dx, dy := u-x, v-y
+	length := dx*dx + dy*dy
+	// Each row is searched only as far as the slanted line's band reaches.
+	band := math.Inf(1)
+	if math.Abs(dy) > 1e-9 {
+		band = radius * math.Sqrt(length) / math.Abs(dy)
+	}
+	for row := max(0, int(math.Ceil(min(y, v)-radius))); row <= min(height-1, int(max(y, v)+radius)); row++ {
+		from, to := min(x, u)-radius, max(x, u)+radius
+		if !math.IsInf(band, 1) {
+			middle := x + dx*(float64(row)-y)/dy
+			from, to = max(from, middle-band), min(to, middle+band)
+		}
+		for col := max(0, int(math.Ceil(from))); col <= min(width-1, int(to)); col++ {
+			t := 0.0
+			if length > 0 {
+				t = min(1, max(0, ((float64(col)-x)*dx+(float64(row)-y)*dy)/length))
+			}
+			at := row*width + col
+			near := z + (w-z)*t
+			a, b := float64(col)-x-dx*t, float64(row)-y-dy*t
+			if rise := radius*radius - a*a - b*b; rise >= 0 && near+radius > depth[at] {
+				depth[at] = max(depth[at], near+math.Sqrt(rise))
 			}
 		}
 	}

@@ -45,12 +45,25 @@ func cellAnswer(reply string) (cellSize, bool) {
 	return cellSize{width: width, height: height}, true
 }
 
+// coarse keeps one shade in eight, which the eye does not tell apart and the
+// compression makes a third of the bytes of.
+func coarse(pixels []byte) []byte {
+	out := make([]byte, len(pixels))
+	for i, value := range pixels {
+		out[i] = value
+		if value != 255 {
+			out[i] = value &^ 7
+		}
+	}
+	return out
+}
+
 // imageSequence sends pixels, compressed, under an identity. q=2 asks the terminal to
 // answer nothing, so nothing arrives among the keys.
 func imageSequence(control string, pixels []byte, width, height int) string {
 	var compressed bytes.Buffer
-	writer, _ := zlib.NewWriterLevel(&compressed, zlib.BestSpeed)
-	writer.Write(pixels)
+	writer := zlib.NewWriter(&compressed)
+	writer.Write(coarse(pixels))
 	writer.Close()
 	data := base64.StdEncoding.EncodeToString(compressed.Bytes())
 	var out strings.Builder

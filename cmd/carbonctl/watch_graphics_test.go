@@ -59,7 +59,7 @@ func TestImageSequence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := io.ReadAll(reader); !bytes.Equal(got, pixels) {
+	if got, _ := io.ReadAll(reader); !bytes.Equal(got, coarse(pixels)) {
 		t.Fatal("pixels")
 	}
 }
