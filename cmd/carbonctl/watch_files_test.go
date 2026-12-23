@@ -61,8 +61,8 @@ func TestOlderJob(t *testing.T) {
 		t.Fatal("missing active job")
 	}
 	v.Jobs[1].Outcome = printer.OutcomeComplete
-	if !strings.Contains(texts(watchLines(v, 79, 24)), "complete · ring.gcode") {
-		t.Fatal("wrong separator")
+	if !strings.Contains(texts(watchLines(v, 79, 24)), "  ring.gcode") || !strings.Contains(texts(watchLines(v, 79, 24)), "complete · gear.gcode") {
+		t.Fatal("past job not listed")
 	}
 	v.navigate('k')
 	v.Layers = layers

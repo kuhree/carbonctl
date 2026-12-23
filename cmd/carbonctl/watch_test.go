@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"math/rand"
 	"slices"
 	"strings"
@@ -10,7 +11,9 @@ import (
 	"time"
 
 	"git.kuhree.com/kuhree.com/carbonctl/api"
+	"git.kuhree.com/kuhree.com/carbonctl/client"
 	"git.kuhree.com/kuhree.com/carbonctl/printer"
+	"git.kuhree.com/kuhree.com/carbonctl/store"
 	"git.kuhree.com/kuhree.com/carbonctl/toolpath"
 )
 
@@ -151,7 +154,7 @@ func TestResizeAndInput(t *testing.T) {
 	view.Jobs[0].Filename = "\033[2J\n界"
 	random := rand.New(rand.NewSource(20261222))
 	for range 500 {
-		width, height := 1+random.Intn(maximumColumns), 1+random.Intn(maximumRows)
+		width, height := 1+random.Intn(400), 1+random.Intn(150)
 		view.selection = view.press("hljkf"[random.Intn(5)], 1, view.layer(), 2)
 		lines := watchLines(view, width, height)
 		if len(lines) != height || view.layer() < 1 || view.layer() > 2 {
@@ -219,5 +222,61 @@ func TestSafeTextAndWideSplit(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in finishing-home view:\n%s", want, got)
 		}
+	}
+}
+
+// A window of any size is filled: the footer on the last row, the rule and the
+// bar across the whole width.
+func TestFillsTheWindow(t *testing.T) {
+	view := layerView()
+	for i := range 60 {
+		view.Jobs = append([]printer.Job{{TaskID: fmt.Sprint(i), Filename: fmt.Sprintf("old-%d.gcode", i), Outcome: printer.OutcomeComplete}}, view.Jobs...)
+		view.Records = keepRecords(view.Records, store.Record{Sequence: int64(i), Event: printer.Event{Kind: printer.EventConnected}})
+	}
+	for _, size := range []struct{ width, height int }{{80, 100}, {300, 90}, {400, 120}} {
+		lines := watchLines(view, size.width, size.height)
+		if len(lines) != size.height || lines[size.height-1].Style != styleFooter {
+			t.Fatal(size, len(lines))
+		}
+		if len([]rune(lines[1].Text)) != size.width {
+			t.Fatal(size, "bar", lines[1].Text)
+		}
+		got := texts(lines)
+		if listed := strings.Count(got, "old-"); listed < 20 {
+			t.Fatal(size, "jobs listed", listed)
+		}
+		if shown := strings.Count(got, "Connected to the printer"); shown < 20 {
+			t.Fatal(size, "events shown", shown)
+		}
+	}
+}
+
+func TestSmallWindowKeepsStatusAndTimeLeft(t *testing.T) {
+	view := layerView()
+	view.Status.PreparationStalled = true
+	for _, size := range []struct{ width, height int }{{31, 20}, {80, 7}, {20, 8}} {
+		got := texts(watchLines(view, size.width, size.height))
+		for _, want := range []string{"● Printing 42%", "Preparation", "restart", "10 min left"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("%v: missing %q in\n%s", size, want, got)
+			}
+		}
+	}
+	if got := texts(watchLines(view, 40, 1)); got != "● Printing 42% · 10 min left" {
+		t.Fatal(got)
+	}
+}
+
+func TestLayerChangesAreNotHeld(t *testing.T) {
+	view := watchView{}
+	view, err := applyEvent(view, client.StreamEvent{Name: "record", Data: `{"sequence":7,"event":{"kind":"layer-changed"}}`})
+	if err != nil || len(view.Records) != 0 || view.LastSequence != 7 {
+		t.Fatal(err, view.Records, view.LastSequence)
+	}
+}
+
+func TestHelpKeepsWholeKeys(t *testing.T) {
+	if got := fitHelp("b files   m 3D   q quit", 16); got != "q quit  b files" {
+		t.Fatalf("%q", got)
 	}
 }

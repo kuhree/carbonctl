@@ -60,7 +60,11 @@ func (b *browser) listed(files []api.File) {
 	}
 }
 
-const maximumQueryBytes = 128
+const (
+	maximumQueryBytes = 128
+	// Narrower than this, a file is its name alone.
+	fileColumnsMinimum = 56
+)
 
 func (b *browser) filter() {
 	b.cursor = 0
@@ -227,10 +231,13 @@ func (b browser) directory(width, height int) []watchLine {
 		headerRight = fmt.Sprintf("%d of %d files", len(b.files), len(b.allFiles))
 		headerStyle = styleActive
 	}
-	lines := []watchLine{
-		{Text: pair(headerLeft, headerRight, width), Style: headerStyle},
-		{Text: pair("  Name", "Size   Layers   Date      ", width), Style: styleDim},
-		{Text: rule(width), Style: styleRule},
+	columns := "Size   Layers   Date      "
+	if width < fileColumnsMinimum {
+		columns = ""
+	}
+	lines := []watchLine{{Text: pair(headerLeft, headerRight, width), Style: headerStyle}}
+	if height >= usableRows {
+		lines = append(lines, watchLine{Text: pair("  Name", columns, width), Style: styleDim}, watchLine{Text: rule(width), Style: styleRule})
 	}
 	if b.page == filterPage && len(b.files) == 0 {
 		message := "No matches"
@@ -258,6 +265,9 @@ func (b browser) fileLine(index, width int) watchLine {
 		size = fmt.Sprintf("%.1f kB", float64(f.Bytes)/1e3)
 	}
 	right := fmt.Sprintf("%9s %8d   %s", size, f.TotalLayers, f.CreatedAt.Format("2006-01-02"))
+	if width < fileColumnsMinimum {
+		right = ""
+	}
 	name := safeText(f.Name)
 	space := width - len([]rune(right)) - 4
 	if space >= 10 && len([]rune(name)) > space {

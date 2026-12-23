@@ -2,20 +2,21 @@ package main
 
 import (
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"git.kuhree.com/kuhree.com/carbonctl/api"
 	"git.kuhree.com/kuhree.com/carbonctl/printer"
 	"git.kuhree.com/kuhree.com/carbonctl/store"
+	"git.kuhree.com/kuhree.com/carbonctl/toolpath"
 )
 
 const (
 	// watchStaleAfterSeconds is how old a status may be before the page says
 	// the printer has gone quiet. The server refreshes it every few seconds.
 	watchStaleAfterSeconds = 15
-	watchEventsShown       = 8
-	recentJobsMaximum      = 8
 	watchWidthDefault      = 80
 	wideColumns            = 110
 	heatingMarginCelsius   = 2
@@ -44,6 +45,8 @@ type watchView struct {
 	// Status is nil until the server has sent one.
 	Status  *api.Status
 	Records []store.Record
+	// LastSequence is where the stream resumes.
+	LastSequence int64
 	// Problem is why the server's stream is not open, empty when it is.
 	Problem string
 	// Location is the time zone the events' hours are written in.
@@ -167,8 +170,16 @@ func describeEvent(event printer.Event) string {
 
 const (
 	watchHeightDefault = 24
-	maximumColumns     = 240
-	maximumRows        = 100
+	// Guards against a nonsense window size, far above a real screen.
+	maximumColumns = 2000
+	maximumRows    = 1000
+	// Below these the page is only the status and what is left of the print.
+	usableColumns = 32
+	usableRows    = 8
+	// The list beside the part, in the wide layout.
+	sideColumnsMinimum = 40
+	sideColumnsMaximum = 72
+	listingRowsMinimum = 6
 	minimumDrawingRows = 3
 	compactColumns     = 55
 	rowsPerEvent       = 3
@@ -246,6 +257,25 @@ func statusNotes(status *api.Status) []watchLine {
 	return notes
 }
 
+// wrap breaks a warning between words, so a narrow window keeps all of it.
+func wrap(line watchLine, width int) []watchLine {
+	words := strings.Fields(line.Text)
+	if len([]rune(line.Text)) <= width || len(words) == 0 {
+		return []watchLine{line}
+	}
+	var lines []watchLine
+	text := words[0]
+	for _, word := range words[1:] {
+		if len([]rune(text))+1+len([]rune(word)) <= width {
+			text += " " + word
+			continue
+		}
+		lines = append(lines, watchLine{Text: text, Style: line.Style})
+		text = "  " + word
+	}
+	return append(lines, watchLine{Text: text, Style: line.Style})
+}
+
 func headerIncludesFilename(view watchView, width int) bool {
 	if view.Status == nil || connectionText(view) != "live" || !jobUnderway(*view.Status) {
 		return false
@@ -321,7 +351,9 @@ func summary(view watchView, width int) []watchLine {
 		}
 		lines = append(lines, watchLine{Text: pair(left, right, width), Style: headerStyle})
 	}
-	lines = append(lines, statusNotes(status)...)
+	for _, note := range statusNotes(status) {
+		lines = append(lines, wrap(note, width)...)
+	}
 	if status.StartingFilename != "" {
 		lines = append(lines, watchLine{Text: "Starting · " + safeText(status.StartingFilename), Style: styleActive})
 	}
@@ -420,17 +452,11 @@ func previewLines(view watchView, width, height int) []watchLine {
 	}
 	total := len(view.Layers.Paths)
 	if total == 0 {
-		lines = append(lines, watchLine{Text: view.Message, Style: styleDim})
-		if view.page == jobsPage && !job.Active() && len(view.Jobs) > 1 {
-			lines = append(lines, watchLine{}, watchLine{Text: "Recent jobs · k/j to inspect", Style: styleBold})
-			for offset := 0; offset < min(len(view.Jobs), recentJobsMaximum); offset++ {
-				other := view.Jobs[len(view.Jobs)-1-offset]
-				if offset != view.Offset {
-					lines = append(lines, watchLine{Text: safeText(string(other.Outcome)) + " · " + safeText(other.Filename), Style: stylePlain})
-				}
-			}
-		}
-		return lines
+		return append(lines, watchLine{Text: view.Message, Style: styleDim})
+	}
+	// A heading and a caption with no drawing under them say nothing.
+	if height-len(lines)-1 < minimumDrawingRows {
+		return nil
 	}
 	layer := view.layer()
 	label := "Plan"
@@ -446,10 +472,7 @@ func previewLines(view watchView, width, height int) []watchLine {
 		head = &view.Status.Position
 	}
 	size := fmt.Sprintf("%.1f × %.1f mm", view.Layers.High.X-view.Layers.Low.X, view.Layers.High.Y-view.Layers.Low.Y)
-	var drawing []watchLine
-	if rows := height - len(lines) - 1; rows >= minimumDrawingRows {
-		drawing = drawLayer(view.Layers, layer, width, rows, head)
-	}
+	drawing := drawLayer(view.Layers, layer, width, height-len(lines)-1, head)
 	if head != nil {
 		label += nozzleLabel(drawing)
 	}
@@ -474,29 +497,37 @@ func nozzleLabel(drawing []watchLine) string {
 	return " · nozzle out of view"
 }
 
+// sidePane lists the events and the jobs, as many of each as the height holds.
+// When both are long they share it, and the job list follows the selected one.
 func sidePane(view watchView, width, height int) []watchLine {
-	var lines []watchLine
-	lines = append(lines, watchLine{Text: "Recent events", Style: styleBold})
-	evts := events(view, max(3, height/2), width)
-	if len(evts) == 0 {
-		lines = append(lines, watchLine{Text: "Nothing yet", Style: styleDim})
-	} else {
-		lines = append(lines, evts...)
+	recent := events(view, height, width)
+	if len(recent) == 0 {
+		recent = []watchLine{{Text: "Nothing yet", Style: styleDim}}
 	}
-	if len(view.Jobs) > 0 && len(lines)+3 < height {
-		lines = append(lines, watchLine{}, watchLine{Text: "Jobs · k/j to inspect", Style: styleBold})
-		for offset := 0; offset < min(len(view.Jobs), recentJobsMaximum) && len(lines) < height; offset++ {
-			job := view.Jobs[len(view.Jobs)-1-offset]
-			marker, style := "  ", stylePlain
-			if offset == view.Offset {
-				marker, style = "> ", styleActive
-			}
-			outcome := string(job.Outcome)
-			if outcome == "" {
-				outcome = "active"
-			}
-			lines = append(lines, watchLine{Text: pair(marker+fit(safeText(job.Filename), max(6, width-len(outcome)-4)), outcome, width), Style: style})
+	const jobHeadingRows = 2
+	rows, jobRows := height-1, 0
+	if len(view.Jobs) > 0 && height >= listingRowsMinimum {
+		rows -= jobHeadingRows
+		jobRows = min(len(view.Jobs), max(rows/2, rows-len(recent)))
+		rows -= jobRows
+	}
+	lines := append([]watchLine{{Text: "Recent events", Style: styleBold}}, recent[:max(0, min(rows, len(recent)))]...)
+	if jobRows == 0 {
+		return lines
+	}
+	lines = append(lines, watchLine{}, watchLine{Text: "Jobs · k/j to inspect", Style: styleBold})
+	first := max(0, min(view.Offset-jobRows/2, len(view.Jobs)-jobRows))
+	for offset := first; offset < first+jobRows; offset++ {
+		job := view.Jobs[len(view.Jobs)-1-offset]
+		marker, style := "  ", stylePlain
+		if offset == view.Offset {
+			marker, style = "> ", styleActive
 		}
+		outcome := string(job.Outcome)
+		if outcome == "" {
+			outcome = "active"
+		}
+		lines = append(lines, watchLine{Text: pair(marker+fit(safeText(job.Filename), max(6, width-len(outcome)-4)), outcome, width), Style: style})
 	}
 	return lines
 }
@@ -569,6 +600,10 @@ func renderModelPage(view watchView, width, height int, cache *modelCache) []wat
 }
 
 func renderView(view watchView, width, height int, cache *modelCache) []watchLine {
+	listing := view.page == filesPage || view.page == filterPage
+	if !listing && (width < usableColumns || height < usableRows) {
+		return compactLines(view, width, height)
+	}
 	switch view.page {
 	case filterPage:
 		return pageLines(view.directory(width, height), "Esc clear   Backspace erase   ↑/↓ move   Enter open 3D", width, height)
@@ -588,27 +623,10 @@ func renderView(view watchView, width, height int, cache *modelCache) []watchLin
 		lines = append(lines, watchLine{Text: rule(width), Style: styleRule})
 	}
 	space := max(0, height-len(lines)-1)
-	if width >= wideColumns && space >= 8 {
-		leftWidth := width * 62 / 100
-		rightWidth := width - leftWidth - 3
-		var left []watchLine
-		if view.job().Exists() {
-			left = previewLines(view, leftWidth, space)
-		} else {
-			left = []watchLine{{Text: "No active print", Style: styleDim}}
-		}
-		right := sidePane(view, rightWidth, space)
-		lines = append(lines, mergeColumns(left, right, leftWidth, rightWidth, space)...)
+	if width >= wideColumns && space >= usableRows {
+		lines = append(lines, wideBody(view, width, space)...)
 	} else {
-		recent := events(view, watchEventsShown, width)
-		if view.job().Exists() {
-			reserved := min(len(recent), max(0, (space-watchHeightDefault/2)/rowsPerEvent))
-			lines = append(lines, previewLines(view, width, space-reserved-2)...)
-		}
-		if len(lines) < height-1 && len(recent) > 0 {
-			lines = append(lines, watchLine{Text: rule(width), Style: styleRule})
-			lines = append(lines, recent...)
-		}
+		lines = append(lines, stackedBody(view, width, space)...)
 	}
 	help := "b files   m 3D   h/l layer   k/j older/newer   f follow   q quit"
 	if width < compactColumns {
@@ -617,13 +635,119 @@ func renderView(view watchView, width, height int, cache *modelCache) []watchLin
 	return pageLines(lines, help, width, height)
 }
 
+// wideBody puts the part beside the lists, and gives it every column the lists
+// do not need.
+func wideBody(view watchView, width, height int) []watchLine {
+	rightWidth := min(sideColumnsMaximum, max(sideColumnsMinimum, width*38/100))
+	leftWidth := width - rightWidth - 3
+	left := []watchLine{{Text: "No active print", Style: styleDim}}
+	if view.job().Exists() {
+		left = previewLines(view, leftWidth, height)
+	}
+	return mergeColumns(left, sidePane(view, rightWidth, height), leftWidth, rightWidth, height)
+}
+
+// partRows is how many rows the layer's drawing takes at this width before
+// more rows would only add space around it.
+func partRows(layers toolpath.Layers, width int) int {
+	spanX := max(minimumSpanMillimetres, layers.High.X-layers.Low.X)
+	dots := float64(width*dotsAcross-1) * (layers.High.Y - layers.Low.Y) / spanX
+	return int(math.Ceil(dots/dotsDown)) + 2
+}
+
+// stackedBody puts the part above the lists. The part has what its shape can
+// use, and the lists have the rest.
+func stackedBody(view watchView, width, height int) []watchLine {
+	recent := events(view, height, width)
+	reserved := min(len(recent), max(0, (height-watchHeightDefault/2)/rowsPerEvent))
+	var lines []watchLine
+	if view.job().Exists() {
+		space := height - reserved - 2
+		if len(view.Layers.Paths) > 0 {
+			const headingRows = 2
+			space = min(space, headingRows+partRows(view.Layers, width))
+		}
+		lines = previewLines(view, width, space)
+	}
+	rest := height - len(lines) - 1
+	if rest < 1 || len(recent) == 0 && (len(view.Jobs) == 0 || rest < listingRowsMinimum) {
+		return lines
+	}
+	lines = append(lines, watchLine{Text: rule(width), Style: styleRule})
+	if rest < listingRowsMinimum {
+		return append(lines, recent[:min(rest, len(recent))]...)
+	}
+	return append(lines, sidePane(view, width, rest)...)
+}
+
+// compactLines is the page of a window too small for the rest: the status, the
+// warnings, the time left and the progress, in that order.
+func compactLines(view watchView, width, height int) []watchLine {
+	status := view.Status
+	header := summary(view, width)[0]
+	var left string
+	underway := status != nil && view.Problem == "" && jobUnderway(*status)
+	if status != nil && view.Problem == "" {
+		title := phaseTitle(status.Phase)
+		switch connection := connectionText(view); {
+		case !status.IsConnected:
+			title = "Printer offline"
+		case connection != "live":
+			title = capitalizeFirst(connection)
+		}
+		header.Text = "● " + safeText(title)
+		if underway {
+			header.Text += fmt.Sprintf(" %.0f%%", status.Job.Progress)
+			left = formatDuration(status.ElapsedSeconds) + " elapsed"
+			if status.RemainingSeconds > 0 {
+				left = formatDuration(status.RemainingSeconds) + " left"
+			}
+		}
+	}
+	if height == 1 && left != "" {
+		header.Text += " · " + left
+	}
+	lines := []watchLine{header}
+	if status != nil && view.Problem == "" {
+		for _, note := range statusNotes(status) {
+			lines = append(lines, wrap(note, width)...)
+		}
+		if underway {
+			lines = append(lines, watchLine{Text: left}, watchLine{Text: progressBar(status.Job.Progress, width), Style: stylePath})
+		}
+		lines = append(lines, telemetryLine(status, width, connectionText(view) == "live"))
+	}
+	return pageLines(lines, "", width, height)
+}
+
+// fitHelp drops whole keys that do not fit, and keeps the one that quits.
+func fitHelp(help string, width int) string {
+	if len([]rune(help)) <= width {
+		return help
+	}
+	keys := strings.FieldsFunc(strings.ReplaceAll(help, "   ", "\n"), func(r rune) bool { return r == '\n' })
+	if len(keys) == 1 {
+		keys = strings.Split(help, "  ")
+	}
+	if at := slices.Index(keys, "q quit"); at > 0 {
+		keys = append([]string{"q quit"}, slices.Delete(keys, at, at+1)...)
+	}
+	fitted := keys[0]
+	for _, key := range keys[1:] {
+		if len([]rune(fitted))+2+len([]rune(key)) <= width {
+			fitted += "  " + key
+		}
+	}
+	return fitted
+}
+
 func pageLines(lines []watchLine, help string, width, height int) []watchLine {
 	lines = lines[:min(len(lines), height)]
-	if height > 1 {
-		for len(lines) < height {
-			lines = append(lines, watchLine{})
-		}
-		lines[height-1] = watchLine{Text: help, Style: styleFooter}
+	for len(lines) < height {
+		lines = append(lines, watchLine{})
+	}
+	if height > 1 && help != "" {
+		lines[height-1] = watchLine{Text: fitHelp(help, width), Style: styleFooter}
 	}
 	for i := range lines {
 		lines[i].Text = fit(lines[i].Text, width)
@@ -633,8 +757,8 @@ func pageLines(lines []watchLine, help string, width, height int) []watchLine {
 
 const (
 	escapeReset       = "\x1b[0m"
-	escapeEnterScreen = "\x1b[?1049h\x1b[?25l"
-	escapeLeaveScreen = "\x1b[0m\x1b[?25h\x1b[?1049l"
+	escapeEnterScreen = "\x1b[?1049h\x1b[?25l\x1b[?7l"
+	escapeLeaveScreen = "\x1b[0m\x1b[?7h\x1b[?25h\x1b[?1049l"
 )
 
 func formatFooter(text string, color bool) string {
@@ -710,9 +834,9 @@ func renderChanges(previous, current []watchLine, color bool) string {
 		if i < len(previous) && previous[i] == line {
 			continue
 		}
-		fmt.Fprintf(&screen, "\x1b[%d;1H", i+1)
+		fmt.Fprintf(&screen, "\x1b[%d;1H\x1b[K", i+1)
 		if line.Style == styleFooter {
-			screen.WriteString(formatFooter(line.Text, color) + escapeReset + "\x1b[K")
+			screen.WriteString(formatFooter(line.Text, color) + escapeReset)
 			continue
 		}
 		if line.SplitAt > 0 {
@@ -724,11 +848,10 @@ func renderChanges(previous, current []watchLine, color bool) string {
 				screen.WriteString(formatSegment(left, line.Style, color))
 				screen.WriteString(formatSegment(sep, styleRule, color))
 				screen.WriteString(formatSegment(right, line.RightStyle, color))
-				screen.WriteString("\x1b[K")
 				continue
 			}
 		}
-		screen.WriteString(formatSegment(line.Text, line.Style, color) + "\x1b[K")
+		screen.WriteString(formatSegment(line.Text, line.Style, color))
 	}
 	return screen.String()
 }
