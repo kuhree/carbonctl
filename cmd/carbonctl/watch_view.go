@@ -14,9 +14,11 @@ const (
 	// watchStaleAfterSeconds is how old a status may be before the page says
 	// the printer has gone quiet. The server refreshes it every few seconds.
 	watchStaleAfterSeconds = 15
-	watchEventsShown       = 6
-	recentJobsMaximum      = 6
+	watchEventsShown       = 8
+	recentJobsMaximum      = 8
 	watchWidthDefault      = 80
+	wideColumns            = 110
+	heatingMarginCelsius   = 2
 )
 
 type lineStyle int
@@ -26,6 +28,12 @@ const (
 	styleBold
 	styleDim
 	stylePath
+	styleGood
+	styleActive
+	styleWarn
+	styleError
+	styleRule
+	styleFooter
 )
 
 // watchView is everything the terminal page shows.
@@ -43,8 +51,10 @@ type watchView struct {
 }
 
 type watchLine struct {
-	Text  string
-	Style lineStyle
+	Text       string
+	Style      lineStyle
+	SplitAt    int
+	RightStyle lineStyle
 }
 
 var phaseTitles = map[printer.Phase]string{
@@ -60,6 +70,21 @@ func phaseTitle(phase printer.Phase) string {
 		return title
 	}
 	return string(phase)
+}
+
+func phaseStyle(phase printer.Phase) lineStyle {
+	switch phase {
+	case printer.PhasePrinting, printer.PhasePreparing, printer.PhaseBusy, printer.PhaseFeeding, printer.PhaseResuming:
+		return styleActive
+	case printer.PhaseComplete:
+		return styleGood
+	case printer.PhasePaused, printer.PhasePausing, printer.PhaseStopping:
+		return styleWarn
+	case printer.PhaseFailed:
+		return styleError
+	default:
+		return styleBold
+	}
 }
 
 func formatDuration(seconds int) string {
@@ -97,12 +122,16 @@ func jobUnderway(status api.Status) bool {
 func progressBar(percent float64, width int) string {
 	percent = min(max(percent, 0), 100)
 	filled := int(percent * float64(width) / 100)
-	return strings.Repeat("━", filled) + strings.Repeat("┄", width-filled)
+	return strings.Repeat("━", filled) + strings.Repeat("┄", max(0, width-filled))
 }
 
 func temperatureText(name string, temperature api.Temperature) string {
 	if temperature.Target > 0 {
-		return fmt.Sprintf("%s %.0f/%.0f°C", name, temperature.Current, temperature.Target)
+		arrow := ""
+		if temperature.Current < temperature.Target-heatingMarginCelsius {
+			arrow = "↑"
+		}
+		return fmt.Sprintf("%s %.0f/%.0f°C%s", name, temperature.Current, temperature.Target, arrow)
 	}
 	return fmt.Sprintf("%s %.0f°C", name, temperature.Current)
 }
@@ -156,15 +185,32 @@ func fit(text string, width int) string {
 	return string(runes[:width-1]) + "…"
 }
 
+func rule(width int) string {
+	return strings.Repeat("─", max(0, width))
+}
+
 // Only printable single-column characters from the wire enter the terminal.
 func safeText(text string) string {
 	return strings.Map(func(r rune) rune {
-		if r < ' ' || r > '~' {
+		if r >= ' ' && r <= '~' {
+			return r
+		}
+		switch r {
+		case '°', '·', '×', '—', '–', '…':
+			return r
+		default:
 			return '?'
 		}
-		return r
 	}, text)
 }
+
+func capitalizeFirst(text string) string {
+	if text == "" {
+		return ""
+	}
+	return strings.ToUpper(text[:1]) + text[1:]
+}
+
 func pair(left, right string, width int) string {
 	gap := width - len([]rune(right)) - len([]rune(left))
 	if gap < 1 {
@@ -172,56 +218,153 @@ func pair(left, right string, width int) string {
 	}
 	return left + strings.Repeat(" ", gap) + right
 }
+
+func isFinishingHome(status *api.Status) bool {
+	return status != nil && strings.HasPrefix(status.HomeNote, "Finishing")
+}
+
+func statusNotes(status *api.Status) []watchLine {
+	var notes []watchLine
+	if status.RestartReason != "" {
+		notes = append(notes, watchLine{Text: "! " + capitalizeFirst(safeText(status.RestartReason)), Style: styleError})
+	}
+	if status.PreparationStalled {
+		notes = append(notes, watchLine{Text: "! Preparation stalled; the printer may need a restart", Style: styleError})
+	}
+	if status.HomeNote != "" {
+		notes = append(notes, watchLine{Text: "! " + safeText(status.HomeNote), Style: styleWarn})
+		if isFinishingHome(status) {
+			notes = append(notes, watchLine{Text: "  carbonctl stop cancels the waiting start", Style: styleDim})
+		}
+	}
+	if status.StopNote != "" {
+		notes = append(notes, watchLine{Text: "! " + safeText(status.StopNote), Style: styleWarn})
+	}
+	if status.HeldNote != "" {
+		notes = append(notes, watchLine{Text: "! " + safeText(status.HeldNote), Style: styleWarn})
+	}
+	return notes
+}
+
+func headerIncludesFilename(view watchView, width int) bool {
+	if view.Status == nil || connectionText(view) != "live" || !jobUnderway(*view.Status) {
+		return false
+	}
+	job := view.Status.Job
+	name := safeText(job.Filename)
+	if name == "" {
+		return false
+	}
+	title := safeText(phaseTitle(view.Status.Phase))
+	if view.Status.ErrorNumber != 0 {
+		title += fmt.Sprintf(" · error %d", view.Status.ErrorNumber)
+	}
+	right := fmt.Sprintf("%.0f%% · layer %d/%d", job.Progress, job.CurrentLayer, job.TotalLayers)
+	return len([]rune("● "+title))+len([]rune(right))+len([]rune(name))+6 <= width
+}
+
+func telemetryLine(status *api.Status, width int, live bool) watchLine {
+	t := status.Temperatures
+	readings := temperatureText("Nozzle", t.Nozzle) + "   " + temperatureText("Bed", t.Bed) + "   " + temperatureText("Chamber", t.Chamber)
+	if width < compactColumns {
+		readings = strings.NewReplacer("Nozzle", "N", "Bed", "B", "Chamber", "C", "   ", "  ").Replace(readings)
+	} else if width >= 96 && status.SpeedPercent > 0 {
+		f := status.FansPercent
+		extra := fmt.Sprintf("Speed %d%%   Fans %d/%d/%d%%", status.SpeedPercent, f.Model, f.Auxiliary, f.Chamber)
+		readings = pair(readings, extra, width)
+	}
+	style := stylePlain
+	if !live {
+		style = styleDim
+	}
+	return watchLine{Text: readings, Style: style}
+}
+
 func summary(view watchView, width int) []watchLine {
 	status := view.Status
 	if view.Problem != "" {
-		return []watchLine{{"Server offline · retrying", styleBold}, {safeText(view.Problem), styleDim}}
+		return []watchLine{{Text: "● Server offline · retrying", Style: styleError}, {Text: safeText(view.Problem), Style: styleDim}}
 	}
 	if status == nil {
-		return []watchLine{{"Connecting to carbonctl…", styleBold}}
+		return []watchLine{{Text: "● Connecting to carbonctl…", Style: styleDim}}
 	}
 	title := safeText(phaseTitle(status.Phase))
 	if status.ErrorNumber != 0 {
 		title += fmt.Sprintf(" · error %d", status.ErrorNumber)
 	}
 	connection := connectionText(view)
-	if !status.IsConnected {
-		connection = "Printer offline"
-	}
-	if connection != "live" {
-		return []watchLine{{pair(connection, "last: "+title, width), styleBold}}
-	}
-	t := status.Temperatures
-	readings := temperatureText("Nozzle", t.Nozzle) + "  " + temperatureText("Bed", t.Bed) + "  " + temperatureText("Chamber", t.Chamber)
-	lines := []watchLine{{pair(title, "live", width), styleBold}}
-	for _, note := range []string{status.RestartReason, status.HomeNote, status.StopNote, status.HeldNote} {
-		if note != "" {
-			lines = append(lines, watchLine{safeText(note), styleBold})
+	isLive := connection == "live"
+	var lines []watchLine
+	if !isLive {
+		connLabel := connection
+		style := styleWarn
+		if !status.IsConnected {
+			connLabel = "Printer offline"
+			style = styleError
 		}
+		lines = append(lines, watchLine{Text: pair("● "+connLabel, "last: "+title, width), Style: style})
+	} else {
+		headerStyle := phaseStyle(status.Phase)
+		right := "● live"
+		left := "● " + title
+		if isFinishingHome(status) && !status.Phase.Underway() {
+			headerStyle = styleWarn
+			left = "● Finishing home"
+		}
+		if jobUnderway(*status) {
+			job := status.Job
+			right = fmt.Sprintf("%.0f%% · layer %d/%d", job.Progress, job.CurrentLayer, job.TotalLayers)
+			name := safeText(job.Filename)
+			if name != "" && len([]rune(left))+len([]rune(right))+len([]rune(name))+6 <= width {
+				left += " · " + name
+			}
+		}
+		lines = append(lines, watchLine{Text: pair(left, right, width), Style: headerStyle})
 	}
+	lines = append(lines, statusNotes(status)...)
 	if status.StartingFilename != "" {
-		lines = append(lines, watchLine{"Starting · " + safeText(status.StartingFilename), styleBold})
+		lines = append(lines, watchLine{Text: "Starting · " + safeText(status.StartingFilename), Style: styleActive})
 	}
 	if status.StartingFilename == "" && status.Phase.Underway() && !jobUnderway(*status) {
-		lines = append(lines, watchLine{"Waiting for the printer to name the job", styleDim})
+		lines = append(lines, watchLine{Text: "Waiting for the printer to name the job", Style: styleDim})
 	}
 	if jobUnderway(*status) {
 		job := status.Job
-		lines[0].Text = pair(title, fmt.Sprintf("%.0f%% · layer %d/%d", job.Progress, job.CurrentLayer, job.TotalLayers), width)
-		lines = append(lines, watchLine{progressBar(job.Progress, width), stylePath})
+		barStyle := stylePath
+		if !isLive {
+			barStyle = styleDim
+		} else if status.Phase == printer.PhasePaused || status.Phase == printer.PhasePausing || status.Phase == printer.PhaseStopping {
+			barStyle = styleWarn
+		}
+		lines = append(lines, watchLine{Text: progressBar(job.Progress, width), Style: barStyle})
 		times := formatDuration(status.ElapsedSeconds) + " elapsed"
 		if status.RemainingSeconds > 0 {
-			times = pair("Est. "+formatDuration(status.RemainingSeconds)+" left", times, width)
+			left := "Est. " + formatDuration(status.RemainingSeconds) + " left"
+			if isLive && width >= compactColumns {
+				base := view.Received
+				if base.IsZero() {
+					base = status.ObservedAt
+				}
+				if !base.IsZero() {
+					loc := view.Location
+					if loc == nil {
+						loc = time.UTC
+					}
+					left += " · done " + base.Add(time.Duration(status.RemainingSeconds)*time.Second).In(loc).Format("15:04")
+				}
+			}
+			times = pair(left, times, width)
 		}
-		lines = append(lines, watchLine{times, stylePlain})
+		timeStyle := stylePlain
+		if !isLive {
+			timeStyle = styleDim
+		}
+		lines = append(lines, watchLine{Text: times, Style: timeStyle})
 		if view.Offset > 0 {
-			lines = append(lines, watchLine{title + ": " + safeText(job.Filename), styleBold})
+			lines = append(lines, watchLine{Text: "Active: " + safeText(job.Filename), Style: styleActive})
 		}
 	}
-	if width < compactColumns {
-		readings = strings.NewReplacer("Nozzle", "N", "Bed", "B", "Chamber", "C").Replace(readings)
-	}
-	return append(lines, watchLine{readings, stylePlain})
+	return append(lines, telemetryLine(status, width, isLive))
 }
 
 func events(view watchView, maximum, width int) []watchLine {
@@ -236,9 +379,17 @@ func events(view watchView, maximum, width int) []watchLine {
 	var lines []watchLine
 	for i := len(view.Records) - 1; i >= 0 && len(lines) < maximum; i-- {
 		event := view.Records[i].Event
-		if event.Kind != printer.EventLayerChanged {
-			lines = append(lines, watchLine{event.At.In(location).Format(stamp) + "  " + safeText(describeEvent(event)), styleDim})
+		if event.Kind == printer.EventLayerChanged {
+			continue
 		}
+		style := styleDim
+		switch {
+		case event.Kind == printer.EventDisconnected || event.Kind == printer.EventUnexpectedTransition:
+			style = styleWarn
+		case event.Kind == printer.EventJobEnded && event.Job != nil && event.Job.Outcome == printer.OutcomeFailed:
+			style = styleError
+		}
+		lines = append(lines, watchLine{Text: event.At.In(location).Format(stamp) + "  " + safeText(describeEvent(event)), Style: style})
 	}
 	return lines
 }
@@ -262,16 +413,20 @@ func previewLines(view watchView, width, height int) []watchLine {
 			name = job.StartedAt.In(location).Format("Jan 02 ") + name
 		}
 	}
-	lines := []watchLine{{name, styleBold}}
+	var lines []watchLine
+	omitHeading := view.page == jobsPage && job.Active() && view.Offset == 0 && headerIncludesFilename(view, width)
+	if !omitHeading {
+		lines = append(lines, watchLine{Text: name, Style: styleBold})
+	}
 	total := len(view.Layers.Paths)
 	if total == 0 {
-		lines = append(lines, watchLine{view.Message, styleDim})
+		lines = append(lines, watchLine{Text: view.Message, Style: styleDim})
 		if view.page == jobsPage && !job.Active() && len(view.Jobs) > 1 {
-			lines = append(lines, watchLine{"Recent jobs · k/j to inspect", styleBold})
+			lines = append(lines, watchLine{}, watchLine{Text: "Recent jobs · k/j to inspect", Style: styleBold})
 			for offset := 0; offset < min(len(view.Jobs), recentJobsMaximum); offset++ {
 				other := view.Jobs[len(view.Jobs)-1-offset]
 				if offset != view.Offset {
-					lines = append(lines, watchLine{safeText(string(other.Outcome)) + " · " + safeText(other.Filename), stylePlain})
+					lines = append(lines, watchLine{Text: safeText(string(other.Outcome)) + " · " + safeText(other.Filename), Style: stylePlain})
 				}
 			}
 		}
@@ -302,7 +457,7 @@ func previewLines(view watchView, width, height int) []watchLine {
 	if width >= compactColumns {
 		caption = pair(caption, size, width)
 	}
-	lines = append(lines, watchLine{caption, stylePlain})
+	lines = append(lines, watchLine{Text: caption, Style: styleDim})
 	lines = append(lines, drawing...)
 	return lines
 }
@@ -319,73 +474,141 @@ func nozzleLabel(drawing []watchLine) string {
 	return " · nozzle out of view"
 }
 
+func sidePane(view watchView, width, height int) []watchLine {
+	var lines []watchLine
+	lines = append(lines, watchLine{Text: "Recent events", Style: styleBold})
+	evts := events(view, max(3, height/2), width)
+	if len(evts) == 0 {
+		lines = append(lines, watchLine{Text: "Nothing yet", Style: styleDim})
+	} else {
+		lines = append(lines, evts...)
+	}
+	if len(view.Jobs) > 0 && len(lines)+3 < height {
+		lines = append(lines, watchLine{}, watchLine{Text: "Jobs · k/j to inspect", Style: styleBold})
+		for offset := 0; offset < min(len(view.Jobs), recentJobsMaximum) && len(lines) < height; offset++ {
+			job := view.Jobs[len(view.Jobs)-1-offset]
+			marker, style := "  ", stylePlain
+			if offset == view.Offset {
+				marker, style = "> ", styleActive
+			}
+			outcome := string(job.Outcome)
+			if outcome == "" {
+				outcome = "active"
+			}
+			lines = append(lines, watchLine{Text: pair(marker+fit(safeText(job.Filename), max(6, width-len(outcome)-4)), outcome, width), Style: style})
+		}
+	}
+	return lines
+}
+
+func mergeColumns(left, right []watchLine, leftWidth, rightWidth, rows int) []watchLine {
+	out := make([]watchLine, 0, rows)
+	for i := range rows {
+		var l, r watchLine
+		if i < len(left) {
+			l = left[i]
+		}
+		if i < len(right) {
+			r = right[i]
+		}
+		lText := fit(l.Text, leftWidth)
+		pad := strings.Repeat(" ", max(0, leftWidth-len([]rune(lText))))
+		rText := fit(r.Text, rightWidth)
+		combined := lText + pad + " │ " + rText
+		out = append(out, watchLine{Text: combined, Style: l.Style, SplitAt: leftWidth, RightStyle: r.Style})
+	}
+	return out
+}
+
 func watchLines(view watchView, width, height int) []watchLine {
 	return renderView(view, width, height, &modelCache{})
 }
+
+func renderModelPage(view watchView, width, height int, cache *modelCache) []watchLine {
+	job := view.job()
+	live := view.page == jobModel && job.Active()
+	var lines []watchLine
+	if live {
+		lines = append(summary(view, width), watchLine{Text: rule(width), Style: styleRule})
+	}
+	title := "3D · " + safeText(job.Filename)
+	if view.page == jobModel && !live {
+		title += " · " + safeText(string(job.Outcome))
+	}
+	lines = append(lines, watchLine{Text: title, Style: styleBold})
+	p := view.Layers
+	if len(p.Paths) == 0 {
+		lines = append(lines, watchLine{Text: view.Message, Style: styleDim})
+	} else {
+		size := fmt.Sprintf("%.1f × %.1f × %.1f mm · %d layers", p.High.X-p.Low.X, p.High.Y-p.Low.Y, p.HeightMillimetres, len(p.Paths))
+		finished := len(p.Paths)
+		var head *api.Position
+		if view.page == jobModel && job.Outcome != printer.OutcomeComplete {
+			finished = min(finished, max(0, job.CurrentLayer-1))
+			caption := fmt.Sprintf("%d layers done · dotted plan", finished)
+			if finished == 1 {
+				caption = "1 layer done · dotted plan"
+			}
+			if live && connectionText(view) == "live" && view.Status.Job != nil && view.Status.Job.TaskID == job.TaskID && job.CurrentLayer > 0 {
+				head = &view.Status.Position
+			}
+			lines = append(lines, watchLine{Text: caption, Style: styleDim})
+		} else {
+			lines = append(lines, watchLine{Text: size, Style: styleDim}, watchLine{Text: view.estimate, Style: styleDim})
+		}
+		if rows := height - len(lines) - 1; rows >= minimumDrawingRows {
+			cache.update(p, view.rotation, width*dotsAcross, rows*dotsDown, finished)
+			drawing := cache.lines(head)
+			if head != nil {
+				lines[len(lines)-1].Text += nozzleLabel(drawing)
+			}
+			lines = append(lines, drawing...)
+		}
+	}
+	return pageLines(lines, "←/→ turn   ↑/↓ tilt   0 reset   m layers   Esc back   f follow   q quit", width, height)
+}
+
 func renderView(view watchView, width, height int, cache *modelCache) []watchLine {
 	switch view.page {
 	case filterPage:
-		return pageLines(view.directory(width, height), "Esc clear & exit   Backspace erase   ↑/↓ move   Enter open 3D", width, height)
+		return pageLines(view.directory(width, height), "Esc clear   Backspace erase   ↑/↓ move   Enter open 3D", width, height)
 	case filesPage:
-		return pageLines(view.directory(width, height), "/ filter   ↑/↓ move   Enter open 3D   Backspace back   f follow   q quit", width, height)
+		help := "/ filter   ↑/↓ move   Enter open 3D   r refresh   Esc back   f follow   q quit"
+		if len(view.allFiles) == 0 {
+			help = "r refresh   Esc back   f follow   q quit"
+		}
+		return pageLines(view.directory(width, height), help, width, height)
 	case fileModel, jobModel:
-		job := view.job()
-		live := view.page == jobModel && job.Active()
-		lines := []watchLine{}
-		if live {
-			lines = summary(view, width)
-		}
-		title := "3D · " + safeText(job.Filename)
-		if view.page == jobModel && !live {
-			title += " · " + safeText(string(job.Outcome))
-		}
-		lines = append(lines, watchLine{title, styleBold})
-		p := view.Layers
-		if len(p.Paths) == 0 {
-			lines = append(lines, watchLine{view.Message, styleDim})
-		} else {
-			size := fmt.Sprintf("%.1f × %.1f × %.1f mm · %d layers", p.High.X-p.Low.X, p.High.Y-p.Low.Y, p.HeightMillimetres, len(p.Paths))
-			finished := len(p.Paths)
-			var head *api.Position
-			if view.page == jobModel && job.Outcome != printer.OutcomeComplete {
-				finished = min(finished, max(0, job.CurrentLayer-1))
-				caption := fmt.Sprintf("%d layers done · dotted plan", finished)
-				if finished == 1 {
-					caption = "1 layer done · dotted plan"
-				}
-				if live && connectionText(view) == "live" && view.Status.Job != nil && view.Status.Job.TaskID == job.TaskID && job.CurrentLayer > 0 {
-					head = &view.Status.Position
-				}
-				lines = append(lines, watchLine{caption, stylePlain})
-			} else {
-				lines = append(lines, watchLine{size, stylePlain}, watchLine{view.estimate, stylePlain})
-			}
-			if rows := height - len(lines) - 1; rows >= minimumDrawingRows {
-				cache.update(p, view.rotation, width*dotsAcross, rows*dotsDown, finished)
-				drawing := cache.lines(head)
-				if head != nil {
-					lines[len(lines)-1].Text += nozzleLabel(drawing)
-				}
-				lines = append(lines, drawing...)
-			}
-		}
-		return pageLines(lines, "←/→ turn   ↑/↓ tilt   m layers   Backspace back   f follow   q quit", width, height)
+		return renderModelPage(view, width, height, cache)
 	case fileLayer:
-		return pageLines(previewLines(view, width, height-1), "h/l layer   m 3D   Backspace files   f follow   q quit", width, height)
+		return pageLines(previewLines(view, width, height-1), "h/l layer   m 3D   Esc files   f follow   q quit", width, height)
 	}
 	lines := summary(view, width)
-	recent := events(view, watchEventsShown, width)
 	if height >= watchHeightDefault {
-		lines = append(lines, watchLine{})
+		lines = append(lines, watchLine{Text: rule(width), Style: styleRule})
 	}
-	space := height - len(lines) - 1
-	if view.job().Exists() {
-		reserved := min(len(recent), max(0, (space-watchHeightDefault/2)/rowsPerEvent))
-		lines = append(lines, previewLines(view, width, space-reserved-2)...)
-	}
-	if len(lines) < height-1 {
-		lines = append(lines, watchLine{})
-		lines = append(lines, recent...)
+	space := max(0, height-len(lines)-1)
+	if width >= wideColumns && space >= 8 {
+		leftWidth := width * 62 / 100
+		rightWidth := width - leftWidth - 3
+		var left []watchLine
+		if view.job().Exists() {
+			left = previewLines(view, leftWidth, space)
+		} else {
+			left = []watchLine{{Text: "No active print", Style: styleDim}}
+		}
+		right := sidePane(view, rightWidth, space)
+		lines = append(lines, mergeColumns(left, right, leftWidth, rightWidth, space)...)
+	} else {
+		recent := events(view, watchEventsShown, width)
+		if view.job().Exists() {
+			reserved := min(len(recent), max(0, (space-watchHeightDefault/2)/rowsPerEvent))
+			lines = append(lines, previewLines(view, width, space-reserved-2)...)
+		}
+		if len(lines) < height-1 && len(recent) > 0 {
+			lines = append(lines, watchLine{Text: rule(width), Style: styleRule})
+			lines = append(lines, recent...)
+		}
 	}
 	help := "b files   m 3D   h/l layer   k/j older/newer   f follow   q quit"
 	if width < compactColumns {
@@ -393,13 +616,14 @@ func renderView(view watchView, width, height int, cache *modelCache) []watchLin
 	}
 	return pageLines(lines, help, width, height)
 }
+
 func pageLines(lines []watchLine, help string, width, height int) []watchLine {
 	lines = lines[:min(len(lines), height)]
 	if height > 1 {
 		for len(lines) < height {
 			lines = append(lines, watchLine{})
 		}
-		lines[height-1] = watchLine{help, styleBold}
+		lines[height-1] = watchLine{Text: help, Style: styleFooter}
 	}
 	for i := range lines {
 		lines[i].Text = fit(lines[i].Text, width)
@@ -413,6 +637,73 @@ const (
 	escapeLeaveScreen = "\x1b[0m\x1b[?25h\x1b[?1049l"
 )
 
+func formatFooter(text string, color bool) string {
+	parts := strings.Split(text, "  ")
+	var out strings.Builder
+	for i, part := range parts {
+		if i > 0 {
+			out.WriteString("  ")
+		}
+		trimmed := strings.TrimLeft(part, " ")
+		lead := part[:len(part)-len(trimmed)]
+		out.WriteString(lead)
+		key, label, ok := strings.Cut(trimmed, " ")
+		if !ok {
+			out.WriteString(trimmed)
+			continue
+		}
+		if color {
+			out.WriteString("\x1b[1;37m" + key + "\x1b[0;2m " + label + "\x1b[0m")
+		} else {
+			out.WriteString("\x1b[1m" + key + "\x1b[0;2m " + label + "\x1b[0m")
+		}
+	}
+	return out.String()
+}
+
+func stylePrefix(style lineStyle, color bool) string {
+	switch style {
+	case styleBold:
+		return "\x1b[1m"
+	case styleDim, styleRule:
+		return "\x1b[2m"
+	case stylePath:
+		if color {
+			return "\x1b[36m"
+		}
+	case styleGood:
+		if color {
+			return "\x1b[1;32m"
+		}
+		return "\x1b[1m"
+	case styleActive:
+		if color {
+			return "\x1b[1;36m"
+		}
+		return "\x1b[1m"
+	case styleWarn:
+		if color {
+			return "\x1b[1;33m"
+		}
+		return "\x1b[1m"
+	case styleError:
+		if color {
+			return "\x1b[1;31m"
+		}
+		return "\x1b[1m"
+	}
+	return ""
+}
+
+func formatSegment(text string, style lineStyle, color bool) string {
+	if style == stylePath {
+		text = strings.ReplaceAll(text, "·", "\x1b[2m·\x1b[22m")
+		text = strings.ReplaceAll(text, "┄", "\x1b[2m┄\x1b[22m")
+		text = strings.ReplaceAll(text, "◆", "\x1b[7m◆\x1b[27m")
+	}
+	return stylePrefix(style, color) + text + escapeReset
+}
+
 func renderChanges(previous, current []watchLine, color bool) string {
 	var screen strings.Builder
 	for i, line := range current {
@@ -420,22 +711,24 @@ func renderChanges(previous, current []watchLine, color bool) string {
 			continue
 		}
 		fmt.Fprintf(&screen, "\x1b[%d;1H", i+1)
-		switch line.Style {
-		case styleBold:
-			screen.WriteString("\x1b[1m")
-		case styleDim:
-			screen.WriteString("\x1b[2m")
-		case stylePath:
-			if color {
-				screen.WriteString("\x1b[36m")
+		if line.Style == styleFooter {
+			screen.WriteString(formatFooter(line.Text, color) + escapeReset + "\x1b[K")
+			continue
+		}
+		if line.SplitAt > 0 {
+			runes := []rune(line.Text)
+			if line.SplitAt+3 <= len(runes) {
+				left := string(runes[:line.SplitAt])
+				sep := string(runes[line.SplitAt : line.SplitAt+3])
+				right := string(runes[line.SplitAt+3:])
+				screen.WriteString(formatSegment(left, line.Style, color))
+				screen.WriteString(formatSegment(sep, styleRule, color))
+				screen.WriteString(formatSegment(right, line.RightStyle, color))
+				screen.WriteString("\x1b[K")
+				continue
 			}
 		}
-		text := line.Text
-		if line.Style == stylePath {
-			text = strings.ReplaceAll(text, "·", "\x1b[2m·\x1b[22m")
-			text = strings.ReplaceAll(text, "◆", "\x1b[7m◆\x1b[27m")
-		}
-		screen.WriteString(text + escapeReset + "\x1b[K")
+		screen.WriteString(formatSegment(line.Text, line.Style, color) + "\x1b[K")
 	}
 	return screen.String()
 }

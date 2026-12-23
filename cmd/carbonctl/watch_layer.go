@@ -107,7 +107,7 @@ func drawLayer(layers toolpath.Layers, layer, width, height int, head *api.Posit
 	}
 	lines := make([]watchLine, height)
 	for i := range lines {
-		lines[i] = watchLine{strings.TrimRight(string(cells[i*width:(i+1)*width]), " "), stylePath}
+		lines[i] = watchLine{Text: strings.TrimRight(string(cells[i*width:(i+1)*width]), " "), Style: stylePath}
 	}
 	return lines
 }

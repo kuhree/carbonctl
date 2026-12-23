@@ -13,6 +13,14 @@ function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 
+function syncFill(range) {
+  const min = Number(range.min) || 0;
+  const max = Number(range.max) || 1;
+  const value = Number(range.value) || 0;
+  const percent = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
+  range.style.setProperty("--fill", `${percent}%`);
+}
+
 export class PreviewControls {
   constructor(figure, preview) {
     this.figure = figure;
@@ -29,7 +37,10 @@ export class PreviewControls {
     this.speed.addEventListener("change", () => preview.setReplaySpeed(Number(this.speed.value)));
     this.bindChoice("view", (view) => preview.setView(view));
     this.bindChoice("paint", (paint) => preview.setPaint(paint));
-    this.layer.addEventListener("input", () => preview.holdLayer(Number(this.layer.value)));
+    this.layer.addEventListener("input", () => {
+      syncFill(this.layer);
+      preview.holdLayer(Number(this.layer.value));
+    });
     this.now.addEventListener("click", () => preview.holdLayer(null));
   }
 
@@ -50,17 +61,19 @@ export class PreviewControls {
     this.figure.dataset.replay = String(replay !== null);
     this.figure.dataset.part = String(toolpath !== null);
     if (toolpath !== this.toolpath || paint !== this.paint) this.drawLegend(toolpath, paint);
-    const line = bead ? `${featureName(bead.feature)}, ${Math.round(bead.speed)} mm/s` : "";
+    const line = bead ? `${featureName(bead.feature)} · ${Math.round(bead.speed)} mm/s` : "";
     setText(this.readout, [replay && `Replay of ${replay.name}`, line].filter(Boolean).join(" · "));
     setText(this.play, replay?.isPlaying ? "Pause replay" : "Play replay");
     for (const entry of this.legend.children) entry.toggleAttribute("data-now", paint === "feature" && entry.dataset.key === bead?.feature);
     if (!toolpath) return;
     this.layer.max = String(toolpath.layerCount);
     if (Number(this.layer.value) !== layer) this.layer.value = String(layer);
-    const text = `Layer ${layer} of ${toolpath.layerCount}`;
+    syncFill(this.layer);
+    const text = `Layer ${layer} / ${toolpath.layerCount}`;
     setText(this.layerText, text);
-    this.layer.setAttribute("aria-valuetext", text);
+    this.layer.setAttribute("aria-valuetext", `Layer ${layer} of ${toolpath.layerCount}`);
     this.now.disabled = !isHeld;
+    this.now.hidden = !isHeld;
   }
 
   drawLegend(toolpath, paint) {

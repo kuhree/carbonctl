@@ -2,59 +2,88 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f4f2" />
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111312" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f5f2" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e100f" />
     <title>Printer</title>
     <link rel="stylesheet" href="/page/page.css" />
     <script type="module" src="/page/page.js"></script>
   </head>
   <body>
     <header class="bar">
-      <h1 id="printer-name">Printer</h1>
-      <p id="printer-detail" class="quiet"></p>
-      <p id="connection" class="connection" data-state="waiting">Connecting</p>
+      <div class="bar-inner">
+        <div class="bar-title">
+          <h1 id="printer-name">Printer</h1>
+          <p id="printer-detail" class="quiet"></p>
+        </div>
+        <p id="connection" class="connection" data-state="waiting">Connecting</p>
+      </div>
     </header>
 
-    <div id="notices" class="notices" role="alert"></div>
+    <div id="notices" class="notices" role="status" aria-live="polite"></div>
 
     <main class="layout">
       <div class="column primary">
         <section class="panel now" id="now" data-tone="muted" aria-labelledby="phase">
-          <div class="now-heading">
-            <h2 id="phase" class="phase">Waiting</h2>
-            <p id="job-caption" class="quiet"></p>
+          <div class="now-top">
+            <div class="now-identity">
+              <div class="now-heading">
+                <h2 id="phase" class="phase">Waiting</h2>
+                <p id="job-caption" class="caption quiet"></p>
+              </div>
+              <p id="job-name" class="job-name"></p>
+            </div>
+            <div class="actions" id="actions">
+              <button type="button" class="button" data-action="pause" hidden>Pause</button>
+              <button type="button" class="button primary" data-action="resume" hidden>Resume</button>
+              <button type="button" class="button danger" data-action="stop" hidden>Stop</button>
+            </div>
           </div>
-          <p id="job-name" class="job-name"></p>
-          <p id="phase-note" class="note" hidden></p>
+
+          <ul id="phase-notes" class="phase-notes" hidden></ul>
+
+          <div class="build-metrics" id="build-metrics">
+            <div class="progress" id="progress" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100">
+              <div class="progress-fill" id="progress-fill"></div>
+            </div>
+            <dl class="facts">
+              <div class="fact-primary" data-underway-only><dt>Remaining</dt><dd id="fact-remaining">—</dd></div>
+              <div data-underway-only><dt>Done at</dt><dd id="fact-finish">—</dd></div>
+              <div><dt>Progress</dt><dd id="fact-progress">—</dd></div>
+              <div><dt>Layer</dt><dd id="fact-layer">—</dd></div>
+              <div data-underway-only><dt>Elapsed</dt><dd id="fact-elapsed">—</dd></div>
+            </dl>
+          </div>
+
           <figure class="preview" data-part="false">
-            <div class="camera-controls"></div>
-            <div class="preview-picture">
-              <canvas id="preview" role="img" aria-label="The printer" tabindex="0" hidden></canvas>
-              <p id="preview-readout" class="preview-readout"></p>
+            <div class="preview-stage">
+              <div class="camera-controls"></div>
+              <div class="preview-picture">
+                <canvas id="preview" role="img" aria-label="The printer" tabindex="0" hidden></canvas>
+                <p id="preview-readout" class="preview-readout"></p>
+              </div>
             </div>
             <div class="preview-controls">
-              <div class="choices" role="group" aria-label="View">
-                <button type="button" class="button small" data-view="printer" aria-pressed="true">Printer</button>
-                <button type="button" class="button small" data-view="part" aria-pressed="false">Part</button>
-                <button type="button" class="button small" data-view="top" aria-pressed="false">Top</button>
-                <button type="button" class="button small" data-view="follow" aria-pressed="false">Head</button>
+              <div class="segmented" role="group" aria-label="View">
+                <button type="button" class="segment" data-view="printer" aria-pressed="true">Printer</button>
+                <button type="button" class="segment" data-view="part" aria-pressed="false">Part</button>
+                <button type="button" class="segment" data-view="top" aria-pressed="false">Top</button>
+                <button type="button" class="segment" data-view="follow" aria-pressed="false">Head</button>
               </div>
-              <div class="choices" role="group" aria-label="Colors">
-                <span class="quiet">Color by</span>
-                <button type="button" class="button small" data-paint="filament" aria-pressed="true">Filament</button>
-                <button type="button" class="button small" data-paint="feature" aria-pressed="false">Line type</button>
-                <button type="button" class="button small" data-paint="speed" aria-pressed="false">Speed</button>
+              <div class="segmented" role="group" aria-label="Color by">
+                <button type="button" class="segment" data-paint="filament" aria-pressed="true">Filament</button>
+                <button type="button" class="segment" data-paint="feature" aria-pressed="false">Line type</button>
+                <button type="button" class="segment" data-paint="speed" aria-pressed="false">Speed</button>
               </div>
               <ul id="preview-legend" class="legend" hidden></ul>
               <div class="preview-layer">
                 <label id="preview-layer-text" for="preview-layer">Layer</label>
                 <input type="range" id="preview-layer" min="1" max="1" step="1" />
-                <button type="button" class="button small" id="preview-now" disabled>Now</button>
+                <button type="button" class="button small" id="preview-now" disabled>Follow live</button>
               </div>
               <div class="choices replay" role="group" aria-label="Replay">
-                <button type="button" class="button small" id="preview-play">Play replay</button>
+                <button type="button" class="button small primary" id="preview-play">Play replay</button>
                 <select id="preview-speed" aria-label="Replay speed">
                   <option value="0" selected>In a minute</option>
                   <option value="100">100×</option>
@@ -66,117 +95,59 @@
             </div>
             <figcaption id="preview-note" class="quiet" hidden></figcaption>
           </figure>
-          <div class="progress" id="progress" role="progressbar" aria-label="Print progress" aria-valuemin="0" aria-valuemax="100">
-            <div class="progress-fill" id="progress-fill"></div>
-          </div>
-          <dl class="facts">
-            <div><dt>Progress</dt><dd id="fact-progress">—</dd></div>
-            <div><dt>Layer</dt><dd id="fact-layer">—</dd></div>
-            <div><dt>Elapsed</dt><dd id="fact-elapsed">—</dd></div>
-            <div><dt>Remaining</dt><dd id="fact-remaining">—</dd></div>
-            <div><dt>Done at</dt><dd id="fact-finish">—</dd></div>
-          </dl>
-          <div class="actions" id="actions">
-            <button type="button" class="button" data-action="pause" hidden>Pause</button>
-            <button type="button" class="button primary" data-action="resume" hidden>Resume</button>
-            <button type="button" class="button danger" data-action="stop" hidden>Stop</button>
-          </div>
-        </section>
-
-        <section class="panel temperatures" aria-label="Temperatures">
-          <div class="temperature" data-temperature="nozzle">
-            <h3>Nozzle</h3>
-            <p class="reading">—</p>
-            <p class="target quiet"></p>
-            <form class="inline-form" data-setting="nozzleTarget" data-needs="set_machine_settings" hidden>
-              <input type="number" inputmode="numeric" min="0" max="350" step="1" aria-label="Nozzle target in degrees Celsius" />
-              <button type="submit" class="button small">Set</button>
-            </form>
-          </div>
-          <div class="temperature" data-temperature="bed">
-            <h3>Bed</h3>
-            <p class="reading">—</p>
-            <p class="target quiet"></p>
-            <form class="inline-form" data-setting="bedTarget" data-needs="set_machine_settings" hidden>
-              <input type="number" inputmode="numeric" min="0" max="120" step="1" aria-label="Bed target in degrees Celsius" />
-              <button type="submit" class="button small">Set</button>
-            </form>
-          </div>
-          <div class="temperature" data-temperature="chamber">
-            <h3>Chamber</h3>
-            <p class="reading">—</p>
-            <p class="target quiet"></p>
-          </div>
-        </section>
-
-        <section class="panel machine" id="machine" data-needs-any="set_machine_settings move_axis home_axes" hidden>
-          <div class="panel-heading"><h2>Machine</h2></div>
-          <div class="settings" data-needs="set_machine_settings" hidden>
-            <div class="setting">
-              <span>Light</span>
-              <button type="button" class="button small" id="light" aria-pressed="false">Off</button>
-            </div>
-            <form class="setting" data-setting="speed">
-              <label for="speed">Speed</label>
-              <span class="inline-form">
-                <input id="speed" type="number" inputmode="numeric" min="10" max="200" step="1" />
-                <span class="unit">%</span>
-                <button type="submit" class="button small">Set</button>
-              </span>
-            </form>
-            <label class="setting fan">
-              <span>Model fan</span>
-              <input type="range" min="0" max="100" step="5" data-fan="model" data-setting="modelFan" />
-              <output>0%</output>
-            </label>
-            <label class="setting fan">
-              <span>Auxiliary fan</span>
-              <input type="range" min="0" max="100" step="5" data-fan="auxiliary" data-setting="auxiliaryFan" />
-              <output>0%</output>
-            </label>
-            <label class="setting fan">
-              <span>Chamber fan</span>
-              <input type="range" min="0" max="100" step="5" data-fan="chamber" data-setting="chamberFan" />
-              <output>0%</output>
-            </label>
-          </div>
-          <div class="move" id="move" data-needs="move_axis" hidden>
-            <label class="setting">
-              <span>Move by</span>
-              <select id="move-distance" aria-label="Distance of one move">
-                <option value="1">1 mm</option>
-                <option value="10" selected>10 mm</option>
-                <option value="50">50 mm</option>
-              </select>
-            </label>
-            <div class="move-buttons">
-              <button type="button" class="button small" data-axis="X" data-direction="-1">X −</button>
-              <button type="button" class="button small" data-axis="X" data-direction="1">X +</button>
-              <button type="button" class="button small" data-axis="Y" data-direction="-1">Y −</button>
-              <button type="button" class="button small" data-axis="Y" data-direction="1">Y +</button>
-              <button type="button" class="button small" data-axis="Z" data-direction="-1">Z −</button>
-              <button type="button" class="button small" data-axis="Z" data-direction="1">Z +</button>
-              <button type="button" class="button small" id="home" data-needs="home_axes" hidden>Home all</button>
-            </div>
-          </div>
-          <p id="move-note" class="quiet" hidden>The axes stay where they are while a job is underway.</p>
         </section>
 
         <section class="panel files" id="files-panel" data-needs="list_files" hidden>
           <div class="panel-heading">
-            <h2>Files</h2>
+            <div class="heading-group">
+              <h2>Files</h2>
+              <span id="files-count" class="count quiet"></span>
+            </div>
             <button type="button" class="button small" id="files-refresh">Refresh</button>
           </div>
-          <div class="start-options" data-needs="start" hidden>
-            <label><input type="checkbox" id="is-bed-leveling-on" checked /> Level the bed</label>
-            <label><input type="checkbox" id="is-time-lapse-on" /> Time lapse</label>
+          <div class="files-toolbar">
+            <div class="search-field">
+              <input
+                type="search"
+                id="files-filter"
+                placeholder="Filter files"
+                aria-label="Filter files by name"
+                enterkeyhint="search"
+                autocapitalize="none"
+                autocorrect="off"
+                spellcheck="false"
+              />
+              <kbd class="key-hint" aria-hidden="true">/</kbd>
+              <button type="button" class="search-clear" id="files-filter-clear" aria-label="Clear filter" hidden>×</button>
+            </div>
+            <div class="start-options" data-needs="start" hidden>
+              <label class="option-toggle"><input type="checkbox" id="is-bed-leveling-on" checked /> <span>Level bed</span></label>
+              <label class="option-toggle"><input type="checkbox" id="is-time-lapse-on" /> <span>Time lapse</span></label>
+            </div>
           </div>
-          <ul id="files" class="rows"></ul>
-          <p id="files-empty" class="quiet empty">No files on the printer.</p>
+          <div class="files-scroll">
+            <ul id="files" class="rows"></ul>
+            <button type="button" class="button small files-more" id="files-more" hidden></button>
+            <p id="files-empty" class="quiet empty">No files on the printer.</p>
+          </div>
           <form id="upload" class="upload" data-needs="upload_file" hidden>
-            <input type="file" id="upload-file" accept=".gcode,.3mf" aria-label="A file to send to the printer" required />
-            <button type="submit" class="button small">Upload</button>
+            <label class="upload-pick" for="upload-file">
+              <span class="button small">Choose file</span>
+              <span id="upload-filename" class="quiet upload-filename">No file chosen</span>
+              <input type="file" id="upload-file" accept=".gcode,.3mf" aria-label="A file to send to the printer" required />
+            </label>
+            <button type="submit" class="button small" id="upload-submit" disabled>Upload</button>
           </form>
+        </section>
+
+        <section class="panel jobs" aria-labelledby="jobs-heading">
+          <div class="panel-heading"><h2 id="jobs-heading">Jobs</h2></div>
+          <ul id="jobs" class="rows"></ul>
+          <p id="jobs-empty" class="quiet empty">carbonctl has watched no print yet.</p>
+          <div id="history-block" data-needs="get_history" hidden>
+            <h3 class="subheading">The printer's own history</h3>
+            <ul id="history" class="rows"></ul>
+          </div>
         </section>
       </div>
 
@@ -192,20 +163,111 @@
           </div>
         </section>
 
+        <section class="panel temperatures" id="temperatures" aria-label="Temperatures">
+          <div class="temp-grid">
+            <div class="temperature" data-temperature="nozzle">
+              <div class="temp-head">
+                <h3>Nozzle</h3>
+                <p class="target quiet"></p>
+              </div>
+              <p class="reading">—</p>
+              <form class="inline-form" data-setting="nozzleTarget" data-needs="set_machine_settings" hidden>
+                <input type="number" inputmode="numeric" enterkeyhint="done" min="0" max="350" step="1" aria-label="Nozzle target in degrees Celsius" />
+                <button type="submit" class="button small">Set</button>
+              </form>
+            </div>
+            <div class="temperature" data-temperature="bed">
+              <div class="temp-head">
+                <h3>Bed</h3>
+                <p class="target quiet"></p>
+              </div>
+              <p class="reading">—</p>
+              <form class="inline-form" data-setting="bedTarget" data-needs="set_machine_settings" hidden>
+                <input type="number" inputmode="numeric" enterkeyhint="done" min="0" max="120" step="1" aria-label="Bed target in degrees Celsius" />
+                <button type="submit" class="button small">Set</button>
+              </form>
+            </div>
+            <div class="temperature chamber" data-temperature="chamber">
+              <div class="temp-head">
+                <h3>Chamber</h3>
+                <p class="target quiet"></p>
+              </div>
+              <p class="reading">—</p>
+            </div>
+          </div>
+          <div id="materials-block" class="materials" hidden>
+            <h3 class="subheading">Filament</h3>
+            <ul id="materials" class="tray-list"></ul>
+          </div>
+        </section>
+
+        <section class="panel machine" id="machine" data-needs-any="set_machine_settings move_axis home_axes" hidden>
+          <div class="panel-heading"><h2>Machine</h2></div>
+          <div class="settings" data-needs="set_machine_settings" hidden>
+            <div class="quick-row">
+              <div class="setting-inline">
+                <span class="setting-label">Light</span>
+                <button type="button" class="button small toggle-button" id="light" aria-pressed="false">Off</button>
+              </div>
+              <form class="setting-inline" data-setting="speed">
+                <label class="setting-label" for="speed">Speed</label>
+                <span class="inline-form">
+                  <input id="speed" type="number" inputmode="numeric" enterkeyhint="done" min="10" max="200" step="1" />
+                  <span class="unit">%</span>
+                  <button type="submit" class="button small">Set</button>
+                </span>
+              </form>
+            </div>
+            <div class="fans">
+              <label class="setting fan">
+                <span>Model fan</span>
+                <input type="range" min="0" max="100" step="5" data-fan="model" data-setting="modelFan" />
+                <output>0%</output>
+              </label>
+              <label class="setting fan">
+                <span>Auxiliary fan</span>
+                <input type="range" min="0" max="100" step="5" data-fan="auxiliary" data-setting="auxiliaryFan" />
+                <output>0%</output>
+              </label>
+              <label class="setting fan">
+                <span>Chamber fan</span>
+                <input type="range" min="0" max="100" step="5" data-fan="chamber" data-setting="chamberFan" />
+                <output>0%</output>
+              </label>
+            </div>
+          </div>
+          <div class="move" id="move" data-needs="move_axis" hidden>
+            <div class="move-header">
+              <span class="setting-label">Axes</span>
+              <div class="segmented" role="group" aria-label="Distance of one move" id="move-distance-group">
+                <button type="button" class="segment" data-distance="1" aria-pressed="false">1 mm</button>
+                <button type="button" class="segment" data-distance="10" aria-pressed="true">10 mm</button>
+                <button type="button" class="segment" data-distance="50" aria-pressed="false">50 mm</button>
+              </div>
+            </div>
+            <div class="move-grid">
+              <div class="axis-pair" role="group" aria-label="X axis">
+                <button type="button" class="button small" data-axis="X" data-direction="-1">X −</button>
+                <button type="button" class="button small" data-axis="X" data-direction="1">X +</button>
+              </div>
+              <div class="axis-pair" role="group" aria-label="Y axis">
+                <button type="button" class="button small" data-axis="Y" data-direction="-1">Y −</button>
+                <button type="button" class="button small" data-axis="Y" data-direction="1">Y +</button>
+              </div>
+              <div class="axis-pair" role="group" aria-label="Z axis">
+                <button type="button" class="button small" data-axis="Z" data-direction="-1">Z −</button>
+                <button type="button" class="button small" data-axis="Z" data-direction="1">Z +</button>
+              </div>
+              <button type="button" class="button small home-button" id="home" data-needs="home_axes" hidden>Home all</button>
+            </div>
+          </div>
+          <p id="move-note" class="quiet move-note" hidden>Axes stay locked while a job is underway.</p>
+        </section>
+
         <section class="panel events" aria-labelledby="events-heading">
           <div class="panel-heading"><h2 id="events-heading">Events</h2></div>
           <ol id="events" class="rows"></ol>
           <p id="events-empty" class="quiet empty">Nothing has happened yet.</p>
-        </section>
-
-        <section class="panel jobs" aria-labelledby="jobs-heading">
-          <div class="panel-heading"><h2 id="jobs-heading">Jobs</h2></div>
-          <ul id="jobs" class="rows"></ul>
-          <p id="jobs-empty" class="quiet empty">carbonctl has watched no print yet.</p>
-          <div id="history-block" data-needs="get_history" hidden>
-            <h3 class="subheading">The printer's own history</h3>
-            <ul id="history" class="rows"></ul>
-          </div>
         </section>
       </div>
     </main>
@@ -213,7 +275,7 @@
     <dialog id="model" aria-labelledby="model-name">
       <form method="dialog" class="panel-heading">
         <h2 id="model-name"></h2>
-        <button class="button" autofocus>Close</button>
+        <button class="button small" autofocus>Close</button>
       </form>
       <div class="planned-part">
         <div class="camera-controls"></div>
@@ -222,16 +284,18 @@
           <canvas tabindex="0" aria-label="Planned part. Use arrow keys to turn." hidden></canvas>
         </div>
       </div>
-      <p class="quiet" role="status"></p>
+      <p class="quiet model-status" role="status"></p>
       <dl class="facts"></dl>
-      <a class="button" download>Download G-code</a>
+      <div class="dialog-footer">
+        <a class="button primary" download>Download G-code</a>
+      </div>
     </dialog>
 
     <dialog id="expanded" aria-label="Expanded 3D view"></dialog>
     <template id="camera-buttons">
-      <button type="button" class="button small" data-out aria-label="Zoom out">−</button>
-      <button type="button" class="button small" data-in aria-label="Zoom in">+</button>
-      <button type="button" class="button small" data-reset>Reset view</button>
+      <button type="button" class="button small icon-button" data-out aria-label="Zoom out">−</button>
+      <button type="button" class="button small icon-button" data-in aria-label="Zoom in">+</button>
+      <button type="button" class="button small" data-reset>Reset</button>
       <button type="button" class="button small" data-expand aria-haspopup="dialog">Expand ↗</button>
     </template>
 
