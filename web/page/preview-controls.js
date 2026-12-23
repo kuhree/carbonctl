@@ -13,6 +13,14 @@ function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 
+function syncFill(range) {
+  const min = Number(range.min) || 0;
+  const max = Number(range.max) || 1;
+  const value = Number(range.value) || 0;
+  const percent = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
+  range.style.setProperty("--fill", `${percent}%`);
+}
+
 export class PreviewControls {
   constructor(figure, preview) {
     this.figure = figure;
@@ -29,7 +37,10 @@ export class PreviewControls {
     this.speed.addEventListener("change", () => preview.setReplaySpeed(Number(this.speed.value)));
     this.bindChoice("view", (view) => preview.setView(view));
     this.bindChoice("paint", (paint) => preview.setPaint(paint));
-    this.layer.addEventListener("input", () => preview.holdLayer(Number(this.layer.value)));
+    this.layer.addEventListener("input", () => {
+      syncFill(this.layer);
+      preview.holdLayer(Number(this.layer.value));
+    });
     this.now.addEventListener("click", () => preview.holdLayer(null));
   }
 
@@ -57,6 +68,7 @@ export class PreviewControls {
     if (!toolpath) return;
     this.layer.max = String(toolpath.layerCount);
     if (Number(this.layer.value) !== layer) this.layer.value = String(layer);
+    syncFill(this.layer);
     const text = `Layer ${layer} / ${toolpath.layerCount}`;
     setText(this.layerText, text);
     this.layer.setAttribute("aria-valuetext", `Layer ${layer} of ${toolpath.layerCount}`);

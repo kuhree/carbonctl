@@ -97,7 +97,7 @@ export function formatBytes(sizeBytes) {
 export function formatClock(time) {
   const date = new Date(time);
   if (Number.isNaN(date.getTime())) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 export function formatDay(time) {
@@ -199,7 +199,7 @@ export function viewOfStatus(status, secondsSinceReceived, now, isStreamOpen = t
     tone: !isCurrent ? "muted" : isFinishingHome && !isUnderway ? "held" : described.tone,
     notes,
     note: notes.map((entry) => entry.text).join(" "),
-    startingFilename: isUnderway && !job?.filename ? status.starting_filename : null,
+    startingFilename: (isUnderway && !job?.filename) || isFinishingHome ? status.starting_filename || null : null,
     job: job && {
       name: job.filename || "Unnamed job",
       caption: isUnderway ? "" : `Last job · ${(outcomes[job.outcome ?? ""] ?? outcomes.lost).title.toLowerCase()}`,
@@ -330,6 +330,15 @@ export function sortAndFilterFiles(files, query) {
   const needle = String(query ?? "").trim().toLowerCase();
   if (!needle) return sorted;
   return sorted.filter((file) => String(file?.name ?? file?.path ?? "").toLowerCase().includes(needle));
+}
+
+export function visibleFiles(files, query, { isDesktop = true, showAll = false, mobileLimit = 8 } = {}) {
+  const matched = sortAndFilterFiles(files, query);
+  const isFiltered = String(query ?? "").trim() !== "";
+  if (isDesktop || showAll || isFiltered || matched.length <= mobileLimit) {
+    return { shown: matched, total: matched.length, hiddenCount: 0 };
+  }
+  return { shown: matched.slice(0, mobileLimit), total: matched.length, hiddenCount: matched.length - mobileLimit };
 }
 
 // describeMaterials summarizes feeder trays while respecting state over stale names.

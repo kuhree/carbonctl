@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describeMaterials, problemDetail, sortAndFilterFiles, viewOfStatus } from "./page/view.js";
+import { describeMaterials, formatClock, problemDetail, sortAndFilterFiles, viewOfStatus, visibleFiles } from "./page/view.js";
 import { stageOf } from "./page/scene.js";
 
 test("a start does not inherit the last print, even when the printer stalls", () => {
@@ -105,4 +105,33 @@ test("waiting for an earlier home surfaces stop and disables starting another pr
   assert.equal(stuck.canStart, true);
   assert.deepEqual(stuck.actions, []);
   assert.equal(stuck.notes[0].tone, "held");
+});
+
+test("phone file list shows newest 8 until expanded, while filter searches all files", () => {
+  const files = Array.from({ length: 22 }, (_, index) => ({
+    name: index === 0 ? "needle-part.gcode" : `part-${index}.gcode`,
+    created_at: new Date(Date.UTC(2026, 11, 1 + index)).toISOString(),
+  }));
+  const collapsed = visibleFiles(files, "", { isDesktop: false, showAll: false, mobileLimit: 8 });
+  assert.equal(collapsed.shown.length, 8);
+  assert.equal(collapsed.total, 22);
+  assert.equal(collapsed.hiddenCount, 14);
+
+  const filtered = visibleFiles(files, "needle", { isDesktop: false, showAll: false, mobileLimit: 8 });
+  assert.equal(filtered.shown.length, 1);
+  assert.equal(filtered.shown[0].name, "needle-part.gcode");
+  assert.equal(filtered.hiddenCount, 0);
+
+  const expanded = visibleFiles(files, "", { isDesktop: false, showAll: true, mobileLimit: 8 });
+  assert.equal(expanded.shown.length, 22);
+  assert.equal(expanded.hiddenCount, 0);
+
+  const desktop = visibleFiles(files, "", { isDesktop: true, showAll: false, mobileLimit: 8 });
+  assert.equal(desktop.shown.length, 22);
+  assert.equal(desktop.hiddenCount, 0);
+});
+
+test("formatClock omits a leading zero on single-digit hours", () => {
+  const rendered = formatClock(new Date(2026, 11, 22, 7, 43));
+  assert.match(rendered, /^7:43/);
 });

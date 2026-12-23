@@ -14,11 +14,14 @@ import {
   sortAndFilterFiles,
   titleOf,
   viewOfStatus,
+  visibleFiles,
 } from "./view.js";
 
 const eventsKeptMaximum = 200;
 const eventsShownMaximum = 10;
 const jobsShownMaximum = 8;
+const mobileFilesLimit = 8;
+const desktopMedia = matchMedia("(min-width: 960px)");
 const noticesShownMaximum = 3;
 const noticeAutoDismissMilliseconds = 5500;
 const redrawIntervalMilliseconds = 1000;
@@ -35,6 +38,7 @@ const state = {
   records: [],
   files: [],
   fileQuery: "",
+  showAllFiles: false,
   moveDistanceMillimetres: 10,
   pendingStartFilename: "",
   printerName: "",
@@ -170,6 +174,14 @@ function renderTemperatures(view) {
   }
 }
 
+function syncRangeFill(range) {
+  const min = Number(range.min) || 0;
+  const max = Number(range.max) || 100;
+  const value = Number(range.value) || 0;
+  const percent = max > min ? Math.min(100, Math.max(0, ((value - min) / (max - min)) * 100)) : 0;
+  range.style.setProperty("--fill", `${percent}%`);
+}
+
 function renderMachine(view) {
   const light = find("#light");
   light.textContent = view.isLightOn ? "On" : "Off";
@@ -177,6 +189,7 @@ function renderMachine(view) {
   setValueUnlessEditing(find("#speed"), view.speedPercent);
   for (const range of findAll("[data-fan]")) {
     setValueUnlessEditing(range, view.fansPercent[range.dataset.fan]);
+    syncRangeFill(range);
     range.parentElement.querySelector("output").textContent = `${range.value}%`;
   }
   for (const button of findAll("#move button")) button.disabled = !view.canMove;
@@ -218,11 +231,13 @@ function renderStatus() {
   const jobName = state.pendingStartFilename && !view.isUnderway
     ? `Starting ${state.pendingStartFilename}`
     : view.isFinishingHome && !view.isUnderway
-      ? "Waiting for an earlier home to finish"
+      ? (view.startingFilename ? `Starting ${view.startingFilename}` : "")
       : view.startingFilename
         ? view.startingFilename
         : view.job?.name ?? (view.isUnderway ? "Waiting for the printer to name the job" : "Ready for a print");
-  find("#job-name").textContent = jobName;
+  const jobNameElement = find("#job-name");
+  jobNameElement.textContent = jobName;
+  jobNameElement.hidden = jobName === "";
   renderNotes(view.notes);
 
   const showBuild = view.showProgress || view.isUnderway;
@@ -388,7 +403,7 @@ function fileRow(file) {
   if (!file.is_folder && /\.gcode$/i.test(file.name)) addPicture(item, described.name, { file });
   const buttons = element("div", "row-buttons");
   if (state.listed.has("start")) {
-    const start = element("button", "button small primary", "Start");
+    const start = element("button", "button small", "Start");
     start.type = "button";
     start.dataset.start = "";
     start.disabled = !state.view.canStart;
@@ -407,15 +422,22 @@ function fileRow(file) {
 
 function renderFiles() {
   const all = sortAndFilterFiles(state.files, "");
-  const shown = sortAndFilterFiles(state.files, state.fileQuery);
   const query = state.fileQuery.trim();
+  const { shown, total, hiddenCount } = visibleFiles(state.files, state.fileQuery, {
+    isDesktop: desktopMedia.matches,
+    showAll: state.showAllFiles,
+    mobileLimit: mobileFilesLimit,
+  });
   const count = find("#files-count");
   if (all.length === 0) count.textContent = "";
-  else if (query) count.textContent = `${shown.length} of ${all.length}`;
+  else if (query) count.textContent = `${total} of ${all.length}`;
   else count.textContent = `${all.length} ${all.length === 1 ? "file" : "files"}`;
   const empty = find("#files-empty");
   empty.textContent = query && all.length > 0 ? `No files match “${query}”.` : "No files on the printer.";
   renderRows("#files", "#files-empty", shown.map(fileRow));
+  const more = find("#files-more");
+  more.hidden = hiddenCount === 0;
+  if (hiddenCount > 0) more.textContent = `Show all ${total}`;
   find("#files-filter-clear").hidden = state.fileQuery === "";
 }
 
@@ -572,7 +594,9 @@ function bindControls() {
   }
   for (const range of findAll("input[data-fan]")) {
     const output = range.parentElement.querySelector("output");
+    syncRangeFill(range);
     range.addEventListener("input", () => {
+      syncRangeFill(range);
       output.textContent = `${range.value}%`;
     });
     range.addEventListener("change", () => {
@@ -605,6 +629,11 @@ function bindControls() {
 
   const filesRefresh = find("#files-refresh");
   filesRefresh.addEventListener("click", () => loadFiles(filesRefresh));
+  find("#files-more").addEventListener("click", () => {
+    state.showAllFiles = true;
+    renderFiles();
+  });
+  desktopMedia.addEventListener("change", renderFiles);
 
   const filterInput = find("#files-filter");
   const filterClear = find("#files-filter-clear");
@@ -639,22 +668,26 @@ function bindControls() {
 
   const uploadInput = find("#upload-file");
   const uploadFilename = find("#upload-filename");
-  uploadInput.addEventListener("change", () => {
+  const uploadSubmit = find("#upload-submit");
+  const syncUploadState = () => {
     const chosen = uploadInput.files[0];
     uploadFilename.textContent = chosen ? chosen.name : "No file chosen";
-  });
+    uploadSubmit.disabled = !chosen;
+  };
+  syncUploadState();
+  uploadInput.addEventListener("change", syncUploadState);
   find("#upload").addEventListener("submit", async (submitted) => {
     submitted.preventDefault();
     const chosen = uploadInput.files[0];
     if (!chosen) return;
-    const button = find("#upload-submit");
-    button.textContent = "Uploading…";
-    const answer = await attempt(button, "upload_file", { file: chosen });
-    button.textContent = "Upload";
-    if (answer === undefined) return;
-    submitted.target.reset();
-    uploadFilename.textContent = "No file chosen";
-    await loadFiles();
+    uploadSubmit.textContent = "Uploading…";
+    const answer = await attempt(uploadSubmit, "upload_file", { file: chosen });
+    uploadSubmit.textContent = "Upload";
+    if (answer !== undefined) {
+      submitted.target.reset();
+      await loadFiles();
+    }
+    syncUploadState();
   });
 }
 

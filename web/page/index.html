@@ -127,6 +127,7 @@
           </div>
           <div class="files-scroll">
             <ul id="files" class="rows"></ul>
+            <button type="button" class="button small files-more" id="files-more" hidden></button>
             <p id="files-empty" class="quiet empty">No files on the printer.</p>
           </div>
           <form id="upload" class="upload" data-needs="upload_file" hidden>
@@ -135,7 +136,7 @@
               <span id="upload-filename" class="quiet upload-filename">No file chosen</span>
               <input type="file" id="upload-file" accept=".gcode,.3mf" aria-label="A file to send to the printer" required />
             </label>
-            <button type="submit" class="button small primary" id="upload-submit">Upload</button>
+            <button type="submit" class="button small" id="upload-submit" disabled>Upload</button>
           </form>
         </section>
 
