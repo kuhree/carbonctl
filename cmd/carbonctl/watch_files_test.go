@@ -76,18 +76,23 @@ func TestDepth(t *testing.T) {
 	if p.Elevations[0] != .2 {
 		t.Fatal(p.Elevations)
 	}
-	top := projectModel(p, angle{pitch: 6 * turnRadians}, 23, 21)
+	top := projectModel(p, angle{pitch: 6 * turnRadians}, 23, 21, 0)
 	if top.depth[10*23+11] < .99 {
 		t.Fatal("back layer hid the front")
 	}
 }
+func pressed(d *keyDecoder, k byte) byte {
+	key, _ := d.decode(k)
+	return key
+}
+
 func FuzzWatchKeys(f *testing.F) {
 	f.Add("b\x1b[B\n\x1bOAmlf")
 	f.Fuzz(func(t *testing.T, keys string) {
 		var d keyDecoder
 		v := layerView()
 		for i := 0; i < min(128, len(keys)); i++ {
-			if v.navigate(d.decode(keys[i])) {
+			if v.navigate(pressed(&d, keys[i])) {
 				v.listed([]api.File{{Name: "a", Path: "/local/a"}})
 			}
 		}

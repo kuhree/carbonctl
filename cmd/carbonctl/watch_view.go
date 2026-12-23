@@ -47,6 +47,9 @@ type watchView struct {
 	Records []store.Record
 	// LastSequence is where the stream resumes.
 	LastSequence int64
+	// Cell is a character cell's pixels when the terminal shows pictures, and
+	// zero when it is drawn on in braille.
+	Cell cellSize
 	// Problem is why the server's stream is not open, empty when it is.
 	Problem string
 	// Location is the time zone the events' hours are written in.
@@ -58,6 +61,8 @@ type watchLine struct {
 	Style      lineStyle
 	SplitAt    int
 	RightStyle lineStyle
+	// Picture is set on the first of the blank rows a picture covers.
+	Picture pictureArea
 }
 
 var phaseTitles = map[printer.Phase]string{
@@ -472,7 +477,13 @@ func previewLines(view watchView, width, height int) []watchLine {
 		head = &view.Status.Position
 	}
 	size := fmt.Sprintf("%.1f × %.1f mm", view.Layers.High.X-view.Layers.Low.X, view.Layers.High.Y-view.Layers.Low.Y)
-	drawing := drawLayer(view.Layers, layer, width, height-len(lines)-1, head)
+	var drawing []watchLine
+	rows := height - len(lines) - 1
+	if view.Cell.width > 0 {
+		drawing = pictureRows(layerArea(view.Layers, layer, view.Cell, width, rows, head))
+	} else {
+		drawing = drawLayer(view.Layers, layer, width, rows, head)
+	}
 	if head != nil {
 		label += nozzleLabel(drawing)
 	}
@@ -485,12 +496,19 @@ func previewLines(view watchView, width, height int) []watchLine {
 	return lines
 }
 
+// pictureRows are the blank rows a picture covers.
+func pictureRows(area pictureArea) []watchLine {
+	rows := make([]watchLine, area.spec.rows)
+	rows[0].Picture = area
+	return rows
+}
+
 func nozzleLabel(drawing []watchLine) string {
 	if len(drawing) == 0 {
 		return ""
 	}
 	for _, line := range drawing {
-		if strings.ContainsRune(line.Text, '◆') {
+		if strings.ContainsRune(line.Text, '◆') || line.Picture.nozzle.on {
 			return " · ◆ nozzle"
 		}
 	}
@@ -546,7 +564,7 @@ func mergeColumns(left, right []watchLine, leftWidth, rightWidth, rows int) []wa
 		pad := strings.Repeat(" ", max(0, leftWidth-len([]rune(lText))))
 		rText := fit(r.Text, rightWidth)
 		combined := lText + pad + " │ " + rText
-		out = append(out, watchLine{Text: combined, Style: l.Style, SplitAt: leftWidth, RightStyle: r.Style})
+		out = append(out, watchLine{Text: combined, Style: l.Style, SplitAt: leftWidth, RightStyle: r.Style, Picture: l.Picture})
 	}
 	return out
 }
@@ -576,9 +594,13 @@ func renderModelPage(view watchView, width, height int, cache *modelCache) []wat
 		var head *api.Position
 		if view.page == jobModel && job.Outcome != printer.OutcomeComplete {
 			finished = min(finished, max(0, job.CurrentLayer-1))
-			caption := fmt.Sprintf("%d layers done · dotted plan", finished)
+			plan := "dotted plan"
+			if view.Cell.width > 0 {
+				plan = "faint plan"
+			}
+			caption := fmt.Sprintf("%d layers done · %s", finished, plan)
 			if finished == 1 {
-				caption = "1 layer done · dotted plan"
+				caption = "1 layer done · " + plan
 			}
 			if live && connectionText(view) == "live" && view.Status.Job != nil && view.Status.Job.TaskID == job.TaskID && job.CurrentLayer > 0 {
 				head = &view.Status.Position
@@ -588,8 +610,13 @@ func renderModelPage(view watchView, width, height int, cache *modelCache) []wat
 			lines = append(lines, watchLine{Text: size, Style: styleDim}, watchLine{Text: view.estimate, Style: styleDim})
 		}
 		if rows := height - len(lines) - 1; rows >= minimumDrawingRows {
-			cache.update(p, view.rotation, width*dotsAcross, rows*dotsDown, finished)
-			drawing := cache.lines(head)
+			var drawing []watchLine
+			if view.Cell.width > 0 {
+				drawing = pictureRows(modelArea(p, view.rotation, finished, view.Cell, width, rows, head))
+			} else {
+				cache.update(p, view.rotation, width*dotsAcross, rows*dotsDown, finished)
+				drawing = cache.lines(head)
+			}
 			if head != nil {
 				lines[len(lines)-1].Text += nozzleLabel(drawing)
 			}
