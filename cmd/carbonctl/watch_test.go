@@ -194,3 +194,19 @@ func TestIdleOverview(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestSafeTextAndWideSplit(t *testing.T) {
+	if got := safeText("Homing needs 140 °C; \033[2J\n界"); got != "Homing needs 140 °C; ?[2J??" {
+		t.Fatalf("safeText got %q", got)
+	}
+	view := layerView()
+	view.Status.HeldNote = "Homing needs 140 °C; turning off when it finishes"
+	view.Status.IsConnected = false
+	lines := watchLines(view, 140, 40)
+	got := texts(lines)
+	for _, want := range []string{"Printer offline", "140 °C", "215/220°C", "Recent events", "│"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %q in wide offline view:\n%s", want, got)
+		}
+	}
+}

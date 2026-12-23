@@ -164,7 +164,7 @@ func (cache *modelCache) lines(head *api.Position) []watchLine {
 				line.WriteRune(brailleBase + bits)
 			}
 		}
-		rows[y] = watchLine{strings.TrimRight(line.String(), " "), stylePath}
+		rows[y] = watchLine{Text: strings.TrimRight(line.String(), " "), Style: stylePath}
 	}
 	return rows
 }
