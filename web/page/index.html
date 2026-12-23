@@ -48,11 +48,11 @@
               <div class="progress-fill" id="progress-fill"></div>
             </div>
             <dl class="facts">
-              <div class="fact-primary"><dt>Remaining</dt><dd id="fact-remaining">—</dd></div>
-              <div><dt>Done at</dt><dd id="fact-finish">—</dd></div>
+              <div class="fact-primary" data-underway-only><dt>Remaining</dt><dd id="fact-remaining">—</dd></div>
+              <div data-underway-only><dt>Done at</dt><dd id="fact-finish">—</dd></div>
               <div><dt>Progress</dt><dd id="fact-progress">—</dd></div>
               <div><dt>Layer</dt><dd id="fact-layer">—</dd></div>
-              <div><dt>Elapsed</dt><dd id="fact-elapsed">—</dd></div>
+              <div data-underway-only><dt>Elapsed</dt><dd id="fact-elapsed">—</dd></div>
             </dl>
           </div>
 
@@ -132,7 +132,7 @@
           <form id="upload" class="upload" data-needs="upload_file" hidden>
             <label class="upload-pick" for="upload-file">
               <span class="button small">Choose file</span>
-              <span id="upload-filename" class="quiet upload-filename">No file chosen (.gcode, .3mf)</span>
+              <span id="upload-filename" class="quiet upload-filename">No file chosen</span>
               <input type="file" id="upload-file" accept=".gcode,.3mf" aria-label="A file to send to the printer" required />
             </label>
             <button type="submit" class="button small primary" id="upload-submit">Upload</button>
@@ -194,7 +194,7 @@
               <p class="reading">—</p>
             </div>
           </div>
-          <div id="materials-block" class="materials" data-needs="get_materials" hidden>
+          <div id="materials-block" class="materials" hidden>
             <h3 class="subheading">Filament</h3>
             <ul id="materials" class="tray-list"></ul>
           </div>

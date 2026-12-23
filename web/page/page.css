@@ -1467,26 +1467,31 @@ input[type="checkbox"] {
 }
 
 @container (max-width: 440px) {
-  .row:has(.row-buttons) {
+  .row:has(.row-buttons),
+  .row:has(.row-aside) {
     display: grid;
     grid-template-columns: auto 1fr;
-    gap: 0.5rem 0.625rem;
+    gap: 0.4375rem 0.625rem;
   }
 
-  .row:has(.row-buttons) .picture {
+  .row:has(.row-buttons) .picture,
+  .row:has(.row-aside) .picture {
     grid-row: span 2;
   }
 
-  .row:has(.row-buttons) .row-buttons {
+  .row:has(.row-buttons) .row-buttons,
+  .row:has(.row-aside) .row-aside {
     grid-column: 2;
     justify-content: flex-start;
   }
 
-  .row:not(:has(.picture)):has(.row-buttons) {
+  .row:not(:has(.picture)):has(.row-buttons),
+  .row:not(:has(.picture)):has(.row-aside) {
     grid-template-columns: 1fr;
   }
 
-  .row:not(:has(.picture)):has(.row-buttons) .row-buttons {
+  .row:not(:has(.picture)):has(.row-buttons) .row-buttons,
+  .row:not(:has(.picture)):has(.row-aside) .row-aside {
     grid-column: 1;
   }
 }

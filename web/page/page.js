@@ -218,6 +218,7 @@ function renderStatus() {
 
   const showBuild = view.showProgress || view.isUnderway;
   find("#build-metrics").hidden = !showBuild;
+  for (const item of findAll("[data-underway-only]")) item.hidden = !view.isUnderway;
   const progressPercent = view.showProgress ? view.job.progressPercent : 0;
   find("#progress").setAttribute("aria-valuenow", String(Math.round(progressPercent)));
   find("#progress-fill").style.transform = `scaleX(${progressPercent / 100})`;
@@ -332,9 +333,10 @@ function renderMaterials(materials) {
       const swatch = element("span", "tray-swatch");
       if (tray.color) swatch.style.setProperty("--swatch", tray.color);
       else swatch.dataset.empty = "true";
+      const text = tray.isPresent ? `T${tray.id} · ${tray.label}` : `T${tray.id}`;
       item.append(
         swatch,
-        element("span", "tray-label", `T${tray.id} · ${tray.label}`),
+        element("span", "tray-label", text),
         element("span", "tray-state quiet", tray.stateText),
       );
       return item;
@@ -607,7 +609,7 @@ function bindControls() {
   const uploadFilename = find("#upload-filename");
   uploadInput.addEventListener("change", () => {
     const chosen = uploadInput.files[0];
-    uploadFilename.textContent = chosen ? chosen.name : "No file chosen (.gcode, .3mf)";
+    uploadFilename.textContent = chosen ? chosen.name : "No file chosen";
   });
   find("#upload").addEventListener("submit", async (submitted) => {
     submitted.preventDefault();
@@ -619,7 +621,7 @@ function bindControls() {
     button.textContent = "Upload";
     if (answer === undefined) return;
     submitted.target.reset();
-    uploadFilename.textContent = "No file chosen (.gcode, .3mf)";
+    uploadFilename.textContent = "No file chosen";
     await loadFiles();
   });
 }

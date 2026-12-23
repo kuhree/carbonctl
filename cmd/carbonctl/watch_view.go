@@ -239,6 +239,23 @@ func statusNotes(status *api.Status) []watchLine {
 	return notes
 }
 
+func headerIncludesFilename(view watchView, width int) bool {
+	if view.Status == nil || connectionText(view) != "live" || !jobUnderway(*view.Status) {
+		return false
+	}
+	job := view.Status.Job
+	name := safeText(job.Filename)
+	if name == "" {
+		return false
+	}
+	title := safeText(phaseTitle(view.Status.Phase))
+	if view.Status.ErrorNumber != 0 {
+		title += fmt.Sprintf(" · error %d", view.Status.ErrorNumber)
+	}
+	right := fmt.Sprintf("%.0f%% · layer %d/%d", job.Progress, job.CurrentLayer, job.TotalLayers)
+	return len([]rune("● "+title))+len([]rune(right))+len([]rune(name))+6 <= width
+}
+
 func telemetryLine(status *api.Status, width int, live bool) watchLine {
 	t := status.Temperatures
 	readings := temperatureText("Nozzle", t.Nozzle) + "   " + temperatureText("Bed", t.Bed) + "   " + temperatureText("Chamber", t.Chamber)
@@ -312,7 +329,7 @@ func summary(view watchView, width int) []watchLine {
 		times := formatDuration(status.ElapsedSeconds) + " elapsed"
 		if status.RemainingSeconds > 0 {
 			left := "Est. " + formatDuration(status.RemainingSeconds) + " left"
-			if width >= compactColumns {
+			if isLive && width >= compactColumns {
 				base := view.Received
 				if base.IsZero() {
 					base = status.ObservedAt
@@ -385,7 +402,11 @@ func previewLines(view watchView, width, height int) []watchLine {
 			name = job.StartedAt.In(location).Format("Jan 02 ") + name
 		}
 	}
-	lines := []watchLine{{Text: name, Style: styleBold}}
+	var lines []watchLine
+	omitHeading := view.page == jobsPage && job.Active() && view.Offset == 0 && headerIncludesFilename(view, width)
+	if !omitHeading {
+		lines = append(lines, watchLine{Text: name, Style: styleBold})
+	}
 	total := len(view.Layers.Paths)
 	if total == 0 {
 		lines = append(lines, watchLine{Text: view.Message, Style: styleDim})
