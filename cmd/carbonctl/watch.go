@@ -72,7 +72,9 @@ type watcher struct {
 	caller     client.Client
 	operations []client.Operation
 	view       watchView
-	publish    func(watchView)
+	// braille keeps pictures off.
+	braille bool
+	publish func(watchView)
 }
 
 func (watcher *watcher) operation(identity string) (client.Operation, error) {
@@ -167,6 +169,7 @@ func watch(ctx context.Context, words []string, output, journal io.Writer) error
 	flags := flag.NewFlagSet("carbonctl watch", flag.ContinueOnError)
 	flags.SetOutput(journal)
 	flags.StringVar(&server, "server", server, "the carbonctl server")
+	braille := flags.Bool("braille", os.Getenv("CARBONCTL_BRAILLE") != "", "draw in braille, never as pictures (CARBONCTL_BRAILLE)")
 	if err := flags.Parse(words); err != nil {
 		return err
 	}
@@ -176,6 +179,7 @@ func watch(ctx context.Context, words []string, output, journal io.Writer) error
 	}
 	watcher := &watcher{caller: client.Client{BaseURL: server}, operations: operations}
 	watcher.view.Location = time.Local
+	watcher.braille = *braille
 	if file, ok := output.(*os.File); ok {
 		if _, _, terminal := dimensions(file); terminal {
 			return watcher.terminal(ctx, file)

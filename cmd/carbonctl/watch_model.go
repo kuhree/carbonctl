@@ -17,15 +17,29 @@ var initialAngle = angle{2 * turnRadians, 2 * turnRadians}
 type projection struct {
 	width, height int
 	depth         []float64
-	project       func(toolpath.Point, float64) (float64, float64, float64)
+	// radius is the bead's, in pixels; zero draws one dot wide.
+	radius  float64
+	project func(toolpath.Point, float64) (float64, float64, float64)
 }
 
-// Keep only the nearest extrusion at each braille dot. Depth is in dot units.
-func newProjection(part toolpath.Layers, rotation angle, width, height int) projection {
-	p := projection{width: width, height: height, depth: make([]float64, width*height)}
+// Keep only the nearest extrusion at each dot or pixel. Depth is in their units.
+func newProjection(part toolpath.Layers, rotation angle, width, height int, bead float64) projection {
+	p := fitProjection(part, rotation, width, height)
+	p.depth = make([]float64, width*height)
 	for i := range p.depth {
 		p.depth[i] = math.Inf(-1)
 	}
+	if bead > 0 {
+		// The scale is what a millimetre to the right covers.
+		x, _, _ := p.project(part.Low, 0)
+		u, _, _ := p.project(toolpath.Point{X: part.Low.X + math.Cos(rotation.yaw), Y: part.Low.Y + math.Sin(rotation.yaw)}, 0)
+		p.radius = min(beadPixelsMaximum, max(1, bead*math.Abs(u-x)))
+	}
+	return p
+}
+
+func fitProjection(part toolpath.Layers, rotation angle, width, height int) projection {
+	p := projection{width: width, height: height}
 	s, c := math.Sincos(rotation.yaw)
 	up, front := math.Sincos(rotation.pitch)
 	w, d, h := part.High.X-part.Low.X, part.High.Y-part.Low.Y, part.HeightMillimetres
@@ -51,6 +65,10 @@ func (p projection) draw(part toolpath.Layers, first, end int) {
 		for _, seg := range path {
 			x, y, a := p.project(seg.From, z)
 			u, v, b := p.project(seg.To, z)
+			if p.radius > 0 {
+				stroke(p.depth, width, height, x, y, a, u, v, b, p.radius)
+				continue
+			}
 			steps := max(1, int(math.Ceil(max(math.Abs(x-u), math.Abs(y-v)))))
 			for i := 0; i <= steps; i++ {
 				t := float64(i) / float64(steps)
@@ -65,8 +83,8 @@ func (p projection) draw(part toolpath.Layers, first, end int) {
 	}
 }
 
-func projectModel(part toolpath.Layers, rotation angle, width, height int) projection {
-	p := newProjection(part, rotation, width, height)
+func projectModel(part toolpath.Layers, rotation angle, width, height int, bead float64) projection {
+	p := newProjection(part, rotation, width, height, bead)
 	p.draw(part, 0, len(part.Paths))
 	return p
 }
@@ -77,17 +95,18 @@ type modelCache struct {
 	rotation     angle
 	whole, solid projection
 	finished     int
+	bead         float64
 }
 
 func (cache *modelCache) update(part toolpath.Layers, rotation angle, width, height, finished int) {
 	if cache.source != &part.Paths[0] || rotation != cache.rotation || cache.whole.width != width || cache.whole.height != height {
-		*cache = modelCache{source: &part.Paths[0], rotation: rotation, whole: projectModel(part, rotation, width, height)}
+		*cache = modelCache{source: &part.Paths[0], rotation: rotation, bead: cache.bead, whole: projectModel(part, rotation, width, height, cache.bead)}
 	}
 	if finished == len(part.Paths) {
 		cache.solid = cache.whole
 	} else {
 		if cache.solid.depth == nil || finished < cache.finished {
-			cache.solid = newProjection(part, rotation, width, height)
+			cache.solid = newProjection(part, rotation, width, height, cache.bead)
 			cache.finished = 0
 		}
 		cache.solid.draw(part, cache.finished, finished)
