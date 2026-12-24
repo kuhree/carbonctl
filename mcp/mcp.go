@@ -58,7 +58,12 @@ func NewServer(version string, operations []client.Operation, caller client.Clie
 
 // NewHandler is the server over MCP's streamable HTTP transport.
 func NewHandler(server *sdk.Server) http.Handler {
-	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, nil)
+	return sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return server }, &sdk.StreamableHTTPOptions{
+		// The SDK would refuse the name a proxy on this machine serves
+		// carbonctl under. The server checks the host of every request
+		// itself, against its configured names.
+		DisableLocalhostProtection: true,
+	})
 }
 
 func failure(reason string) *sdk.CallToolResult {

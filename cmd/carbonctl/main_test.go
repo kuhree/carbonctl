@@ -26,7 +26,7 @@ type running struct {
 	stop           func()
 }
 
-func startServer(t *testing.T, files map[string]int, stateDirectory string) *running {
+func startServer(t *testing.T, files map[string]int, stateDirectory string, allowedHosts ...string) *running {
 	t.Helper()
 	host := simulation.NewHost(simulation.New(files))
 	listener, err := listenOnLoopback("127.0.0.1:0")
@@ -38,6 +38,7 @@ func startServer(t *testing.T, files map[string]int, stateDirectory string) *run
 	go func() {
 		stopped <- serveOn(ctx, listener, serveConfig{
 			websocketURL: host.URL(), uploadURL: "http://" + host.Address(), stateDirectory: stateDirectory,
+			allowedHosts: allowedHosts,
 		})
 	}()
 	running := &running{t: t, host: host, server: "http://" + listener.Addr().String(), stateDirectory: stateDirectory}

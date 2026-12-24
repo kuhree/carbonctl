@@ -21,7 +21,7 @@ buildGoModule rec {
       ./web/page
     ];
   };
-  vendorHash = "sha256-1dk80Phue6VpErlt5fbqq0u6QgJT5nSYKIVBwZhBs3Q=";
+  vendorHash = "sha256-9gkb9P+aYstf8tp5GN0qTI0eLlNbrUdoeIsPHKwjQqY=";
 
   subPackages = [ "cmd/carbonctl" ];
 

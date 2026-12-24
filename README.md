@@ -81,6 +81,12 @@ npx skills add kuhree/carbonctl
 `carbonctl` is how an agent uses the server. `centauri-carbon` is the printer:
 its phases and when a pause is not a stop.
 
+## Who it answers
+
+The API has no sign-in, so it listens on loopback only. It answers requests
+for a loopback name or one given with `--allowed-host`, and refuses a browser's
+request from any page but its own.
+
 ## Run on NixOS
 
 `nixosModules.default` runs the server sandboxed: it may reach the printer and
@@ -90,6 +96,7 @@ this machine, nothing else.
 services.carbonctl = {
   enable = true;
   printer = "192.168.1.50";
+  allowedHosts = [ "print.example.com" ]; # the name a proxy serves it under
   telemetryEndpoint = "http://127.0.0.1:4318";
 };
 ```

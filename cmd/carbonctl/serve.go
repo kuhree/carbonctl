@@ -50,6 +50,8 @@ type serveConfig struct {
 	websocketURL   string
 	uploadURL      string
 	stateDirectory string
+	// allowedHosts are the names, besides loopback, that requests may use.
+	allowedHosts []string
 }
 
 func serve(ctx context.Context, words []string, journal io.Writer) error {
@@ -61,6 +63,13 @@ func serve(ctx context.Context, words []string, journal io.Writer) error {
 	flags.StringVar(&config.websocketURL, "printer-websocket", "", "the printer's websocket, when it is not ws://<printer>:3030/websocket")
 	flags.StringVar(&config.uploadURL, "printer-upload", "", "where the printer takes uploads, when it is not http://<printer>")
 	flags.StringVar(&config.stateDirectory, "state-directory", ".", "where the event log and the G-code are kept")
+	flags.Func("allowed-host", "a host name, besides loopback, that the API answers to, such as the one a proxy serves it under; may be repeated", func(name string) error {
+		if name == "" || strings.ContainsAny(name, "/:") {
+			return errors.New("a host name alone, with no scheme, port or path")
+		}
+		config.allowedHosts = append(config.allowedHosts, name)
+		return nil
+	})
 	if err := flags.Parse(words); err != nil {
 		return err
 	}
@@ -149,7 +158,7 @@ func serveOn(ctx context.Context, listener net.Listener, config serveConfig) err
 		BaseURL: "http://carbonctl", HTTP: client.Through(printerAPI),
 	})))
 	server := &http.Server{
-		Handler:           measured(mux),
+		Handler:           measured(guarded(config.allowedHosts, mux)),
 		ReadHeaderTimeout: headerTimeout,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
