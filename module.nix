@@ -30,6 +30,12 @@ in
       default = 9086;
       description = "Loopback port of the API; MCP is at /mcp on it.";
     };
+    allowedHosts = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "print.example.com" ];
+      description = "Host names, besides loopback, that the API answers to, such as the one a proxy on this machine serves it under. A request for any other name is refused.";
+    };
     user = lib.mkOption {
       type = lib.types.str;
       default = "carbonctl";
@@ -63,16 +69,22 @@ in
         OTEL_EXPORTER_OTLP_ENDPOINT = cfg.telemetryEndpoint;
       };
       serviceConfig = {
-        ExecStart = lib.escapeShellArgs [
-          (lib.getExe cfg.package)
-          "serve"
-          "--listen"
-          "127.0.0.1:${toString cfg.port}"
-          "--printer"
-          cfg.printer
-          "--state-directory"
-          "/var/lib/carbonctl"
-        ];
+        ExecStart = lib.escapeShellArgs (
+          [
+            (lib.getExe cfg.package)
+            "serve"
+            "--listen"
+            "127.0.0.1:${toString cfg.port}"
+            "--printer"
+            cfg.printer
+            "--state-directory"
+            "/var/lib/carbonctl"
+          ]
+          ++ lib.concatMap (name: [
+            "--allowed-host"
+            name
+          ]) cfg.allowedHosts
+        );
         User = cfg.user;
         Group = cfg.user;
         StateDirectory = "carbonctl";
