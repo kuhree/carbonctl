@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 )
@@ -34,6 +35,9 @@ type Operation struct {
 	// large and is written out as it comes.
 	AnswersFile bool
 }
+
+// OnlyReads says a call changes nothing: the API answers GET for reads alone.
+func (operation Operation) OnlyReads() bool { return operation.Method == http.MethodGet }
 
 // Parameter is an argument carried in the path, the query or a header.
 type Parameter struct {
