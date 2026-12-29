@@ -114,6 +114,23 @@ func TestEveryOfferedOperationIsATool(t *testing.T) {
 	}
 }
 
+func TestOnlyTheToolsThatReadAreMarkedReadOnly(t *testing.T) {
+	listed, err := connect(t, nil).session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := map[string]bool{
+		"carbonctl_get_status": true, "carbonctl_get_materials": true, "carbonctl_get_printer": true,
+		"carbonctl_get_history": true, "carbonctl_get_file": true, "carbonctl_get_snapshot": true,
+		"carbonctl_get_thumbnail": true, "carbonctl_list_events": true, "carbonctl_list_files": true, "carbonctl_list_jobs": true,
+	}
+	for _, tool := range listed.Tools {
+		if tool.Annotations == nil || tool.Annotations.ReadOnlyHint != reads[tool.Name] {
+			t.Errorf("%s: annotations %+v, only reads %v", tool.Name, tool.Annotations, reads[tool.Name])
+		}
+	}
+}
+
 func TestAToolCallsTheOperation(t *testing.T) {
 	fixture := connect(t, map[string]int{"part.gcode": 50})
 

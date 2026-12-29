@@ -39,6 +39,7 @@ func NewServer(version string, operations []client.Operation, caller client.Clie
 		}
 		server.AddTool(&sdk.Tool{
 			Name: ToolPrefix + operation.ID, Description: description, InputSchema: operation.InputSchema(),
+			Annotations: &sdk.ToolAnnotations{ReadOnlyHint: operation.OnlyReads()},
 		}, func(ctx context.Context, request *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 			arguments := map[string]any{}
 			if raw := request.Params.Arguments; len(raw) > 0 && string(raw) != "null" {
